@@ -148,6 +148,7 @@ app.post("/api/list", async (req, res) => {
   try {
     const link = parseShareLink(req.body?.url);
     const files = await getShareFiles(link);
+console.log("123PAN FILE DATA:", JSON.stringify(files, null, 2));
 
     if (!files.length) {
       return res.status(404).json({
