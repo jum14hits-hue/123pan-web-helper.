@@ -2,12 +2,17 @@
 import express from "express";
 
 const app = express();
+const PORT = process.env.PORT || 3000;
+const API = "https://www.123pan.com/b/api";
 
 app.use(express.json({ limit: "1mb" }));
 
-const PORT = process.env.PORT || 3000;
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+const HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+  "Accept": "application/json, text/plain, */*",
+  "Referer": "https://www.123pan.com/"
+};
 
 function parseShareLink(raw) {
   let url;
@@ -20,13 +25,13 @@ function parseShareLink(raw) {
 
   const host = url.hostname.toLowerCase();
 
-  const validHost =
+  const valid =
     host === "www.123pan.com" ||
     host === "123pan.com" ||
     /^(?:\d+\.)?share\.123pan\.cn$/.test(host);
 
-  if (!validHost) {
-    throw new Error("Không hỗ trợ domain link này.");
+  if (!valid) {
+    throw new Error("Không hỗ trợ domain 123Pan này.");
   }
 
   const match = url.pathname.match(
@@ -39,22 +44,18 @@ function parseShareLink(raw) {
 
   return {
     shareKey: match[1],
-    password: url.searchParams.get("pwd") || "",
-    origin: url.origin,
-    originalUrl: url.toString()
+    password: url.searchParams.get("pwd") || ""
   };
 }
 
-async function apiRequest(url, options = {}) {
-  const response = await fetch(url, {
+async function requestAPI(path, options = {}) {
+  const response = await fetch(API + path, {
     ...options,
     headers: {
-      "User-Agent": USER_AGENT,
-      "Accept": "application/json, text/plain, */*",
-      "Referer": "https://www.123pan.com/",
+      ...HEADERS,
       ...(options.headers || {})
     },
-    signal: AbortSignal.timeout(25000)
+    signal: AbortSignal.timeout(30000)
   });
 
   const text = await response.text();
@@ -65,13 +66,26 @@ async function apiRequest(url, options = {}) {
     data = JSON.parse(text);
   } catch {
     throw new Error(
-      "123Pan trả về dữ liệu không phải JSON. Có thể API đã thay đổi hoặc từ chối yêu cầu."
+      "API 123Pan trả về dữ liệu không hợp lệ."
     );
   }
 
   if (!response.ok) {
+    throw new Error(`HTTP ${response.status} từ 123Pan.`);
+  }
+
+  if (
+    data.code !== undefined &&
+    Number(data.code) !== 0
+  ) {
+    if (Number(data.code) === 5112) {
+      throw new Error(
+        "Lỗi 5112: Người chia sẻ không đủ lưu lượng chia sẻ."
+      );
+    }
+
     throw new Error(
-      data.message || `123Pan HTTP ${response.status}`
+      `123Pan (${data.code}): ${data.message || "Yêu cầu bị từ chối."}`
     );
   }
 
@@ -87,25 +101,45 @@ function getInfoList(data) {
   );
 }
 
-function checkApiError(data) {
-  if (Number(data?.code) !== 0) {
-    const code = data?.code;
-    const message = data?.message || "123Pan từ chối yêu cầu.";
+function normalizeFile(file) {
+  return {
+    name:
+      file.FileName ||
+      file.FileNameNew ||
+      file.filename ||
+      file.name ||
+      "Tệp không tên",
 
-    if (Number(code) === 5112) {
-      throw new Error(
-        "123Pan báo 5112: người chia sẻ không đủ lưu lượng chia sẻ để tải."
-      );
-    }
+    size: Number(file.Size ?? file.size ?? 0),
 
-    if ([401, 403].includes(Number(code))) {
-      throw new Error(
-        "123Pan yêu cầu quyền truy cập hoặc đăng nhập."
-      );
-    }
+    fileId:
+      file.FileId ??
+      file.FileID ??
+      file.fileId ??
+      file.fileID ??
+      null,
 
-    throw new Error(`123Pan (${code}): ${message}`);
-  }
+    etag:
+      file.Etag ??
+      file.ETag ??
+      file.etag ??
+      "",
+
+    s3KeyFlag:
+      file.S3KeyFlag ??
+      file.S3keyFlag ??
+      file.s3KeyFlag ??
+      "",
+
+    type: file.Type ?? file.type ?? 0,
+
+    // Giữ URL nếu API đã trả sẵn
+    downloadUrl:
+      file.DownloadUrl ||
+      file.DownloadURL ||
+      file.downloadUrl ||
+      ""
+  };
 }
 
 async function getShareFiles(link) {
@@ -120,62 +154,40 @@ async function getShareFiles(link) {
     Page: "1"
   });
 
-  const endpoint =
-    `${link.origin}/b/api/share/get?${params.toString()}`;
+  // Luôn gọi API chính thức, không gọi API qua domain share phụ.
+  const data = await requestAPI(
+    `/share/get?${params.toString()}`
+  );
 
-  const data = await apiRequest(endpoint);
+  const rawFiles = getInfoList(data);
 
-  checkApiError(data);
+  console.log(
+    "123PAN FILE COUNT:",
+    rawFiles.length
+  );
 
-  const infoList = getInfoList(data);
+  console.log(
+    "123PAN FILE FIELDS:",
+    rawFiles.map(file => Object.keys(file))
+  );
 
-  return infoList.map(file => ({
-  name:
-    file.FileName ||
-    file.FileNameNew ||
-    file.filename ||
-    file.name ||
-    "Tệp không tên",
+  return rawFiles.map(normalizeFile);
+}
 
-  size: Number(file.Size ?? file.size ?? 0),
-
-  fileId:
-    file.FileId ??
-    file.FileID ??
-    file.fileId ??
-    file.fileID ??
-    "",
-
-  etag:
-    file.Etag ??
-    file.ETag ??
-    file.etag ??
-    "",
-
-  s3KeyFlag:
-    file.S3KeyFlag ??
-    file.S3keyFlag ??
-    file.s3KeyFlag ??
-    "",
-
-  type: file.Type ?? file.type
-     }));
-    }
-   
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-// Đọc danh sách tệp
+// Lấy danh sách file
 app.post("/api/list", async (req, res) => {
   try {
     const link = parseShareLink(req.body?.url);
     const files = await getShareFiles(link);
-console.log("123PAN FILE DATA:", JSON.stringify(files, null, 2));
 
     if (!files.length) {
       return res.status(404).json({
-        error: "123Pan không trả về tệp nào. Kiểm tra link hoặc mật khẩu chia sẻ."
+        success: false,
+        error: "Không tìm thấy tệp trong link chia sẻ."
       });
     }
 
@@ -184,6 +196,7 @@ console.log("123PAN FILE DATA:", JSON.stringify(files, null, 2));
       count: files.length,
       files
     });
+
   } catch (error) {
     console.error("LIST ERROR:", error.message);
 
@@ -194,19 +207,38 @@ console.log("123PAN FILE DATA:", JSON.stringify(files, null, 2));
   }
 });
 
-// Kiểm tra quyền cấp URL tải
+// Kiểm tra quyền tải
 app.post("/api/download", async (req, res) => {
   try {
     const link = parseShareLink(req.body?.url);
     const file = req.body?.file || {};
 
-    if (!file.fileId || !file.etag) {
-      return res.status(400).json({
-        error: "Thiếu thông tin tệp. Hãy tải lại danh sách."
+    // Nếu API danh sách đã trả URL tải
+    if (file.downloadUrl) {
+      return res.json({
+        success: true,
+        downloadUrl: file.downloadUrl
       });
     }
 
-    const payload = new URLSearchParams({
+    if (!file.fileId) {
+      throw new Error(
+        "Thiếu FileID. Hãy tải lại danh sách tệp."
+      );
+    }
+
+    if (!file.etag) {
+      console.log(
+        "DOWNLOAD FILE WITHOUT ETAG:",
+        JSON.stringify(file, null, 2)
+      );
+
+      throw new Error(
+        "123Pan không cung cấp Etag cho tệp này. Không thể tạo yêu cầu tải hợp lệ."
+      );
+    }
+
+    const body = new URLSearchParams({
       Etag: String(file.etag),
       FileID: String(file.fileId),
       S3keyFlag: String(file.s3KeyFlag || ""),
@@ -214,27 +246,27 @@ app.post("/api/download", async (req, res) => {
       Size: String(file.size || 0)
     });
 
-    const endpoint =
-      `${link.origin}/b/api/share/download/info`;
-
-    const data = await apiRequest(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: payload.toString()
-    });
-
-    checkApiError(data);
+    const data = await requestAPI(
+      "/share/download/info",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type":
+            "application/x-www-form-urlencoded"
+        },
+        body: body.toString()
+      }
+    );
 
     const downloadUrl =
       data?.data?.DownloadURL ||
       data?.data?.DownloadUrl ||
-      data?.data?.downloadUrl;
+      data?.data?.downloadUrl ||
+      "";
 
     if (!downloadUrl) {
       throw new Error(
-        "123Pan không cấp URL tải trực tiếp cho tệp này."
+        "123Pan không cấp URL tải trực tiếp."
       );
     }
 
@@ -242,6 +274,7 @@ app.post("/api/download", async (req, res) => {
       success: true,
       downloadUrl
     });
+
   } catch (error) {
     console.error("DOWNLOAD ERROR:", error.message);
 
@@ -252,7 +285,7 @@ app.post("/api/download", async (req, res) => {
   }
 });
 
-// API không tồn tại: luôn trả JSON, không trả index.html
+// API không tồn tại luôn trả JSON
 app.use("/api", (req, res) => {
   res.status(404).json({
     success: false,
@@ -263,5 +296,7 @@ app.use("/api", (req, res) => {
 app.use(express.static("public"));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`123Pan Web Helper running on port ${PORT}`);
+  console.log(
+    `123Pan Web Helper running on port ${PORT}`
+  );
 });
