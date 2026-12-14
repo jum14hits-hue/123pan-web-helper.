@@ -130,15 +130,38 @@ async function getShareFiles(link) {
   const infoList = getInfoList(data);
 
   return infoList.map(file => ({
-    name: file.FileName || file.FileNameNew || "Tệp không tên",
-    size: Number(file.Size || 0),
-    fileId: file.FileId,
-    etag: file.Etag || "",
-    s3KeyFlag: file.S3KeyFlag || "",
-    type: file.Type
-  }));
-}
+  name:
+    file.FileName ||
+    file.FileNameNew ||
+    file.filename ||
+    file.name ||
+    "Tệp không tên",
 
+  size: Number(file.Size ?? file.size ?? 0),
+
+  fileId:
+    file.FileId ??
+    file.FileID ??
+    file.fileId ??
+    file.fileID ??
+    "",
+
+  etag:
+    file.Etag ??
+    file.ETag ??
+    file.etag ??
+    "",
+
+  s3KeyFlag:
+    file.S3KeyFlag ??
+    file.S3keyFlag ??
+    file.s3KeyFlag ??
+    "",
+
+  type: file.Type ?? file.type
+     }));
+    }
+   
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
