@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>123Pan Web Helper</title>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#121722;--line:#273244;--muted:#9aa8bc;--text:#f3f6fb;--blue:#6d9cff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 50% -10%,#1b2b48 0,transparent 65%),var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:28px 14px}
+main{max-width:850px;margin:auto}.brand{display:flex;align-items:center;gap:12px;margin:8px 0 24px}.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,#77a8ff,#6257d9);display:grid;place-items:center;font-weight:900;color:white;font-size:18px}.brand strong{font-size:19px}.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.panel{background:#111722ef;border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 18px 60px #0005}
+h1{font-size:clamp(24px,5vw,34px);margin:0 0 8px;letter-spacing:-.7px}.intro{color:var(--muted);line-height:1.55;margin:0 0 22px}
+label{display:block;font-size:13px;color:#c5d0e0;margin-bottom:8px}input{width:100%;padding:15px 14px;border-radius:12px;border:1px solid #35445c;background:#0b1019;color:white;font:inherit;outline:none}input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #6d9cff22}
+button{border:0;border-radius:12px;padding:13px 18px;font:600 14px system-ui;cursor:pointer;background:var(--blue);color:#08111f}button:disabled{opacity:.55;cursor:wait}.actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}.secondary{background:#263247;color:#e7eefb}
+#status{margin-top:16px;color:var(--muted);font-size:14px;white-space:pre-wrap;line-height:1.5}.error{color:#ff9696!important}.ok{color:#9fe0b6!important}
+#files{margin-top:20px;display:grid;gap:9px}.file{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:13px;padding:13px;background:#0c121c}.fname{min-width:0;overflow-wrap:anywhere;font-weight:550}.meta{font-size:12px;color:var(--muted);margin-top:4px}.file button{flex:none;padding:9px 12px;font-size:12px}.notice{font-size:12px;color:var(--muted);line-height:1.55;margin-top:20px;border-top:1px solid var(--line);padding-top:15px}
+@media(max-width:540px){body{padding:18px 10px}.panel{padding:17px}.file{align-items:flex-start;flex-direction:column}.file button{width:100%}}
+</style>
+</head>
+<body><main>
+<div class="brand"><div class="logo">123</div><div><strong>123Pan Web Helper</strong><div class="sub">Công cụ đọc danh sách tệp chia sẻ</div></div></div>
+<section class="panel">
+<h1>Tải tệp từ 123Pan</h1><p class="intro">Dán link chia sẻ để kiểm tra danh sách tệp và xem 123Pan có cấp quyền tải trực tiếp hay không.</p>
+<form id="form"><label for="share">Link chia sẻ 123Pan</label><input id="share" type="url" required placeholder="https://www.123pan.com/s/xxxxxx?pwd=xxxx">
+<div class="actions"><button id="submit" type="submit">Phân tích link</button><button class="secondary" type="button" id="clear">Xóa</button></div></form>
+<div id="status" role="status">Chưa có link nào được phân tích.</div><div id="files"></div>
+<div class="notice">Lưu ý: Công cụ không đăng nhập thay bạn và không vượt qua giới hạn truy cập của 123Pan. Nếu 123Pan yêu cầu đăng nhập hoặc báo thiếu lưu lượng chia sẻ, cần quyền tải hợp lệ từ chính 123Pan. Không nhập mật khẩu tài khoản hay mã OTP vào trang này.</div>
+</section></main>
+<script>
+const form=document.querySelector("#form"),input=document.querySelector("#share"),statusBox=document.querySelector("#status"),filesBox=document.querySelector("#files"),submit=document.querySelector("#submit");
+const fmt=n=>{n=Number(n||0);if(n<1024)return n+" B";const u=["KB","MB","GB","TB"];let i=-1;do{n/=1024;i++}while(n>=1024&&i<u.length-1);return n.toFixed(2)+" "+u[i]};
+function status(s,kind=""){statusBox.textContent=s;statusBox.className=kind}
+form.addEventListener("submit",async e=>{e.preventDefault();filesBox.replaceChildren();submit.disabled=true;status("Đang kết nối 123Pan…");
+try{const r=await fetch("/api/list",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:input.value.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Không phân tích được link.");status("Đã đọc được "+d.count+" tệp. Chọn một tệp để kiểm tra quyền tải.","ok");
+for(const f of d.files){const row=document.createElement("div");row.className="file";const info=document.createElement("div");info.style.minWidth="0";const name=document.createElement("div");name.className="fname";name.textContent=f.name;const meta=document.createElement("div");meta.className="meta";meta.textContent=fmt(f.size);info.append(name,meta);const btn=document.createElement("button");btn.textContent="Kiểm tra tải";btn.addEventListener("click",()=>checkDownload(f,btn));row.append(info,btn);filesBox.append(row)}
+}catch(err){status(err.message,"error")}finally{submit.disabled=false}});
+async function checkDownload(f,btn){btn.disabled=true;btn.textContent="Đang kiểm tra…";status("Đang yêu cầu URL tải từ 123Pan…");try{const r=await fetch("/api/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:input.value.trim(),file:f})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Không lấy được link tải.");const a=document.createElement("a");a.href=d.downloadUrl;a.rel="noopener";a.textContent="Mở link tải: "+f.name;const wrap=document.createElement("div");wrap.className="file";wrap.append(a);filesBox.prepend(wrap);status("123Pan đã cấp URL tải. Nhấn liên kết mới để tải tệp.","ok")}catch(err){status(err.message,"error")}finally{btn.disabled=false;btn.textContent="Kiểm tra tải"}}
+document.querySelector("#clear").addEventListener("click",()=>{input.value="";filesBox.replaceChildren();status("Đã xóa.");});
+</script></body></html>

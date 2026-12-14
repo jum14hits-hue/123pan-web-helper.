@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: 123pan-web-helper
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
