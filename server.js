@@ -80,18 +80,19 @@ function parse123Pan(url) {
   return { shareKey: match[1], password: url.searchParams.get("pwd") || "" };
 }
 
-function googleDriveFileId(url) {
+function googleDriveFile(url) {
   const patterns = [
-    /\/file\/d\/([A-Za-z0-9_-]+)/,
-    /\/document\/d\/([A-Za-z0-9_-]+)/,
-    /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/,
-    /\/presentation\/d\/([A-Za-z0-9_-]+)/
+    { pattern: /\/file\/d\/([A-Za-z0-9_-]+)/, kind: "file" },
+    { pattern: /\/document\/d\/([A-Za-z0-9_-]+)/, kind: "document" },
+    { pattern: /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/, kind: "spreadsheet" },
+    { pattern: /\/presentation\/d\/([A-Za-z0-9_-]+)/, kind: "presentation" }
   ];
-  for (const pattern of patterns) {
-    const match = url.pathname.match(pattern);
-    if (match) return match[1];
+  for (const item of patterns) {
+    const match = url.pathname.match(item.pattern);
+    if (match) return { id: match[1], kind: item.kind };
   }
-  return url.searchParams.get("id") || "";
+  const id = url.searchParams.get("id") || "";
+  return id ? { id, kind: "file" } : null;
 }
 
 function toBase64Url(value) {
@@ -102,9 +103,12 @@ function toBase64Url(value) {
 function resolvePublicDownload(url, provider) {
   const out = new URL(url.toString());
   if (provider.id === "gdrive") {
-    const id = googleDriveFileId(url);
-    if (!id) throw new Error("Không tìm thấy mã tệp Google Drive. Link thư mục chưa được hỗ trợ.");
-    return { downloadUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(id), method: "Google Drive public file" };
+    const file = googleDriveFile(url);
+    if (!file) throw new Error("Không tìm thấy mã tệp Google Drive. Link thư mục chưa được hỗ trợ.");
+    if (file.kind === "document") return { downloadUrl: "https://docs.google.com/document/d/" + encodeURIComponent(file.id) + "/export?format=pdf", method: "Google Docs public export (PDF)" };
+    if (file.kind === "spreadsheet") return { downloadUrl: "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(file.id) + "/export?format=xlsx", method: "Google Sheets public export (XLSX)" };
+    if (file.kind === "presentation") return { downloadUrl: "https://docs.google.com/presentation/d/" + encodeURIComponent(file.id) + "/export?format=pptx", method: "Google Slides public export (PPTX)" };
+    return { downloadUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(file.id), method: "Google Drive public file" };
   }
   if (provider.id === "dropbox") {
     out.searchParams.set("dl", "1");
@@ -200,7 +204,7 @@ async function list123Pan(link) {
   const params = new URLSearchParams({
     limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
     shareKey: link.shareKey, SharePwd: link.password,
-    ParentFileId: "0", Page: "1", operateType: "1"
+    ParentFileId: "0", Page: "1"
   });
   const data = await request123Pan("/share/get?" + params.toString(), {}, link);
   const files = getInfoList(data).map(normalize123PanFile);
