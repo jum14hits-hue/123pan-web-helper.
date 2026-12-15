@@ -222,7 +222,7 @@ function normalize123PanFile(file) {
 
 async function list123Pan(link, parentFileId = "0") {
   const safeParentId = String(parentFileId || "0");
-  if (!/^\\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
+  if (!safeParentId.split("").every(ch => ch >= "0" && ch <= "9")) throw new Error("ParentFileId không hợp lệ.");
   const allFiles = [];
   for (let page = 1; page <= 100; page++) {
     const params = new URLSearchParams({
@@ -259,7 +259,8 @@ async function get123PanDownloadUrl(link, file) {
 }
 
 function safeArchiveName(value) {
-  return String(value || "file").replace(/[\\/:*?"<>|\\u0000-\\u001f]/g, "_").replace(/^\\.+$/, "_").slice(0, 180) || "file";
+  const name = String(value || "file").split("").map(ch => ch.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(ch) ? "_" : ch).join("");
+  return (name && !name.split("").every(ch => ch === ".") ? name : "_").slice(0, 180) || "file";
 }
 
 async function collect123PanFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: new Set() }) {
@@ -370,7 +371,7 @@ app.post("/api/archive", async (req, res) => {
     if (provider.id !== "123pan") return jsonError(res, 400, "Tạo ZIP toàn bộ thư mục hiện chỉ hỗ trợ link chia sẻ 123Pan.");
     const link = parse123Pan(url);
     const parentFileId = String(req.body && req.body.parentFileId || "0");
-    if (!/^\\d+$/.test(parentFileId)) return jsonError(res, 400, "ParentFileId không hợp lệ.");
+    if (!parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "ParentFileId không hợp lệ.");
     const collected = await collect123PanFiles(link, parentFileId);
     if (!collected.files.length) return jsonError(res, 404, "Không tìm thấy tệp trong thư mục này.");
     const prepared = [];
