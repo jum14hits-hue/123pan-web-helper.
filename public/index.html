@@ -53,6 +53,7 @@ footer{text-align:center;color:#71829c;font-size:11px;margin:15px 0 0}
 .selection-toolbar .selection-count{color:var(--muted);font-size:12px;margin-right:auto}
 .file-select{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;flex-shrink:0}
 .file-select input{width:18px;height:18px;accent-color:#82aaff;flex:none}
+.zip-note{font-size:12px;color:var(--muted);margin:8px 0}.zip-button{background:#7de0b0;color:#071225;font-weight:800}
 </style>
 </head>
 <body>
@@ -79,7 +80,7 @@ footer{text-align:center;color:#71829c;font-size:11px;margin:15px 0 0}
 <div id="files"></div>
 
 <div class="notice">
-<b>Phạm vi hỗ trợ hiện tại</b><br>
+<b>Tải nguyên thư mục</b><br>Nút “Tải thư mục này (.ZIP)” tạo một file ZIP chứa các tệp và thư mục con, truyền dữ liệu theo luồng để giảm dùng RAM. Nếu 123Pan trả 5112 thì ZIP không thể hoàn tất cho đến khi chủ link khôi phục hạn mức.<br><br><b>Phạm vi hỗ trợ hiện tại</b><br>
 Google Drive: tệp công khai · Dropbox: link chia sẻ công khai · OneDrive: link chia sẻ công khai · Box: link chia sẻ công khai · HTTPS: link tải trực tiếp · 123Pan: API thử nghiệm.<br><br>
 MEGA, Quark, Aliyun, Baidu, Lanzou, UC, Tianyi, Weiyun, PikPak, 115, Xunlei, MediaFire, pCloud, TeraBox và Yandex hiện được nhận diện nhưng chưa có bộ tải tự động ổn định. Không có công cụ nào có thể bảo đảm tải nếu link riêng tư, hết hạn, thiếu quyền, yêu cầu đăng nhập hoặc bị giới hạn bởi nhà cung cấp. Không nhập mật khẩu tài khoản hay OTP vào đây.
 </div>
@@ -98,6 +99,7 @@ const folderTrail = [];
 let selectableFiles = [];
 const selectedFiles = new Set();
 let selectionToolbar = null;
+let activeParentFileId = "0";
 
 function setStatus(message, kind) {
   statusBox.textContent = message;
@@ -196,6 +198,7 @@ async function load123PanFolder(url, parentFileId, folderInfo, reset) {
   const data = await readJSON(response);
   if (reset) folderTrail.length = 0;
   if (folderInfo) folderTrail.push(folderInfo);
+  activeParentFileId = String(parentFileId || "0");
   filesBox.replaceChildren();
   selectableFiles = [];
   selectedFiles.clear();
@@ -218,6 +221,25 @@ async function load123PanFolder(url, parentFileId, folderInfo, reset) {
   createSelectionToolbar();
   setStatus("Đọc được " + data.count + " mục từ 123Pan.", "ok");
   for (const file of data.files || []) addFile(file, url);
+}
+function submitArchive(url, parentFileId) {
+  if (!url) { setStatus("Thiếu link chia sẻ.", "error"); return; }
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = "/api/archive";
+  form.target = "_blank";
+  form.style.display = "none";
+  for (const [name, value] of Object.entries({ url, parentFileId, archiveName: "123Pan-Toan-Bo-Thu-Muc" })) {
+    const field = document.createElement("input");
+    field.type = "hidden";
+    field.name = name;
+    field.value = value;
+    form.append(field);
+  }
+  document.body.append(form);
+  form.submit();
+  form.remove();
+  setStatus("Đã gửi yêu cầu tạo ZIP. Trình duyệt sẽ tải file nén nếu 123Pan cấp được link tải cho toàn bộ tệp. Mã 5112 vẫn cần chủ link khôi phục hạn mức.", "warn");
 }
 function updateSelectionToolbar() {
   if (!selectionToolbar) return;
@@ -248,7 +270,8 @@ function createSelectionToolbar() {
   const count = document.createElement("span");
   count.className = "selection-count";
   const clear = makeButton("Bỏ chọn", () => { selectedFiles.clear(); updateSelectionToolbar(); }, "small secondary");
-  selectionToolbar.append(label, count, clear);
+  const zip = makeButton("Tải thư mục này (.ZIP)", () => submitArchive(input.value.trim(), activeParentFileId), "small zip-button");
+  selectionToolbar.append(label, count, clear, zip);
   filesBox.append(selectionToolbar);
   updateSelectionToolbar();
 }
