@@ -88,6 +88,7 @@ const statusBox = document.querySelector("#status");
 const resultBox = document.querySelector("#result");
 const filesBox = document.querySelector("#files");
 const submit = document.querySelector("#submit");
+const folderTrail = [];
 
 function setStatus(message, kind) {
   statusBox.textContent = message;
@@ -162,13 +163,35 @@ function showProvider(provider) {
   resultBox.append(card);
 }
 async function analyze123Pan(url) {
-  setStatus("Đã nhận diện 123Pan. Đang thử lấy danh sách tệp…", "");
+  folderTrail.length = 0;
+  await load123PanFolder(url, "0", null, true);
+}
+async function load123PanFolder(url, parentFileId, folderInfo, reset) {
+  setStatus("Đang đọc " + (folderInfo ? "thư mục " + (folderInfo.name || folderInfo.fileId) : "danh sách chia sẻ") + "…", "");
   const response = await fetch("/api/list", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url })
+    body: JSON.stringify({ url, parentFileId })
   });
   const data = await readJSON(response);
+  if (reset) folderTrail.length = 0;
+  if (folderInfo) folderTrail.push(folderInfo);
+  filesBox.replaceChildren();
+  const nav = document.createElement("div");
+  nav.className = "file";
+  const path = document.createElement("div");
+  path.className = "file-info";
+  path.textContent = "Vị trí: Chia sẻ gốc" + folderTrail.map(item => " / " + (item.name || item.fileId)).join("");
+  nav.append(path);
+  if (folderTrail.length) {
+    const back = makeButton("Quay lại", async () => {
+      folderTrail.pop();
+      const previous = folderTrail.length ? folderTrail[folderTrail.length - 1] : null;
+      await load123PanFolder(url, previous ? previous.fileId : "0", null, false);
+    }, "small secondary");
+    nav.append(back);
+  }
+  filesBox.append(nav);
   setStatus("Đọc được " + data.count + " mục từ 123Pan.", "ok");
   for (const file of data.files || []) addFile(file, url);
 }
@@ -187,11 +210,21 @@ function addFile(file, url) {
   info.append(name, meta);
   const actions = document.createElement("div");
   actions.className = "file-actions";
-  const button = makeButton(isFolder ? "Thư mục" : "Lấy link tải", () => resolve123PanFile(file, url, button), "small");
-  if (isFolder) button.disabled = true;
+  const button = makeButton(isFolder ? "Mở thư mục" : "Lấy link tải", () => isFolder ? open123PanFolder(file, url) : resolve123PanFile(file, url, button), "small");
   actions.append(button);
   row.append(info, actions);
   filesBox.append(row);
+}
+async function open123PanFolder(file, url) {
+  if (!file.fileId) {
+    setStatus("Mục này được đánh dấu là thư mục nhưng thiếu FileID nên chưa thể mở.", "error");
+    return;
+  }
+  try {
+    await load123PanFolder(url, String(file.fileId), { name: file.name, fileId: String(file.fileId) }, false);
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
 }
 async function resolve123PanFile(file, url, button) {
   button.disabled = true;
