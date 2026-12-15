@@ -393,12 +393,21 @@ app.post("/api/archive", async (req, res) => {
     archive.pipe(res);
     for (const entry of prepared) {
       const response = await fetch(entry.downloadUrl, {
-        headers: { "User-Agent": BASE_HEADERS["User-Agent"] },
+        headers: {
+          "User-Agent": BASE_HEADERS["User-Agent"],
+          "Referer": link.referer
+        },
         signal: AbortSignal.timeout(30 * 60 * 1000),
         redirect: "follow"
       });
       if (!response.ok || !response.body) throw new Error("Không tải được nội dung tệp " + entry.path + " (HTTP " + response.status + ").");
-      archive.append(Readable.fromWeb(response.body), { name: entry.path });
+      const source = Readable.fromWeb(response.body);
+      const sourceFinished = new Promise((resolve, reject) => {
+        source.once("end", resolve);
+        source.once("error", reject);
+      });
+      archive.append(source, { name: entry.path });
+      await sourceFinished;
     }
     await archive.finalize();
   } catch (error) {
