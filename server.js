@@ -217,11 +217,13 @@ function normalize123PanFile(file) {
   };
 }
 
-async function list123Pan(link) {
+async function list123Pan(link, parentFileId = "0") {
+  const safeParentId = String(parentFileId || "0");
+  if (!/^\\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
   const params = new URLSearchParams({
     limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
     shareKey: link.shareKey, SharePwd: link.password,
-    ParentFileId: "0", Page: "1"
+    ParentFileId: safeParentId, Page: "1"
   });
   const data = await request123Pan("/share/get?" + params.toString(), {}, link);
   const files = getInfoList(data).map(normalize123PanFile);
@@ -282,9 +284,10 @@ app.post("/api/list", async (req, res) => {
       return jsonError(res, 400, "Chức năng liệt kê tệp chưa hỗ trợ " + provider.name + ". Hiện chỉ có bộ đọc danh sách thử nghiệm cho 123Pan.");
     }
     const link = parse123Pan(url);
-    const files = await list123Pan(link);
-    if (!files.length) return jsonError(res, 404, "Không tìm thấy tệp trong link chia sẻ hoặc 123Pan không trả danh sách.");
-    res.json({ success: true, provider: "123Pan", count: files.length, files });
+    const parentFileId = String(req.body && req.body.parentFileId || "0");
+    const files = await list123Pan(link, parentFileId);
+    if (!files.length) return jsonError(res, 404, "Thư mục này trống hoặc 123Pan không trả danh sách nội dung.");
+    res.json({ success: true, provider: "123Pan", parentFileId, count: files.length, files });
   } catch (error) {
     console.error("LIST ERROR", error.message);
     jsonError(res, 502, error.message);
