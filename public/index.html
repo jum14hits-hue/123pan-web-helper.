@@ -48,6 +48,11 @@ button:disabled{opacity:.55;cursor:wait}
 .provider-chip span{font-size:11px;color:var(--muted)}
 footer{text-align:center;color:#71829c;font-size:11px;margin:15px 0 0}
 @media(max-width:560px){body{padding:16px 10px 30px}.input-wrap{flex-direction:column}.input-wrap button{width:100%}.file{align-items:stretch;flex-direction:column}.file-actions button{flex:1}.provider-grid{grid-template-columns:1fr 1fr}}
+
+.selection-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;margin:12px 0;border:1px solid var(--line);border-radius:13px;background:#0b1525}
+.selection-toolbar .selection-count{color:var(--muted);font-size:12px;margin-right:auto}
+.file-select{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;flex-shrink:0}
+.file-select input{width:18px;height:18px;accent-color:#82aaff;flex:none}
 </style>
 </head>
 <body>
@@ -90,6 +95,9 @@ const resultBox = document.querySelector("#result");
 const filesBox = document.querySelector("#files");
 const submit = document.querySelector("#submit");
 const folderTrail = [];
+let selectableFiles = [];
+const selectedFiles = new Set();
+let selectionToolbar = null;
 
 function setStatus(message, kind) {
   statusBox.textContent = message;
@@ -178,6 +186,9 @@ async function load123PanFolder(url, parentFileId, folderInfo, reset) {
   if (reset) folderTrail.length = 0;
   if (folderInfo) folderTrail.push(folderInfo);
   filesBox.replaceChildren();
+  selectableFiles = [];
+  selectedFiles.clear();
+  selectionToolbar = null;
   const nav = document.createElement("div");
   nav.className = "file";
   const path = document.createElement("div");
@@ -193,8 +204,42 @@ async function load123PanFolder(url, parentFileId, folderInfo, reset) {
     nav.append(back);
   }
   filesBox.append(nav);
+  createSelectionToolbar();
   setStatus("Đọc được " + data.count + " mục từ 123Pan.", "ok");
   for (const file of data.files || []) addFile(file, url);
+}
+function updateSelectionToolbar() {
+  if (!selectionToolbar) return;
+  const count = selectionToolbar.querySelector(".selection-count");
+  const selectAll = selectionToolbar.querySelector("input[type=checkbox]");
+  const total = selectableFiles.length;
+  count.textContent = "Đã chọn " + selectedFiles.size + "/" + total + " tệp";
+  selectAll.checked = total > 0 && selectedFiles.size === total;
+  selectAll.indeterminate = selectedFiles.size > 0 && selectedFiles.size < total;
+  selectAll.disabled = total === 0;
+  for (const checkbox of filesBox.querySelectorAll(".file-select input[data-file-key]")) {
+    checkbox.checked = selectedFiles.has(checkbox.dataset.fileKey);
+  }
+}
+function createSelectionToolbar() {
+  selectionToolbar = document.createElement("div");
+  selectionToolbar.className = "selection-toolbar";
+  const label = document.createElement("label");
+  label.className = "file-select";
+  const all = document.createElement("input");
+  all.type = "checkbox";
+  all.addEventListener("change", () => {
+    if (all.checked) selectableFiles.forEach(file => selectedFiles.add(file.key));
+    else selectedFiles.clear();
+    updateSelectionToolbar();
+  });
+  label.append(all, document.createTextNode("Chọn tất cả"));
+  const count = document.createElement("span");
+  count.className = "selection-count";
+  const clear = makeButton("Bỏ chọn", () => { selectedFiles.clear(); updateSelectionToolbar(); }, "small secondary");
+  selectionToolbar.append(label, count, clear);
+  filesBox.append(selectionToolbar);
+  updateSelectionToolbar();
 }
 function addFile(file, url) {
   const row = document.createElement("div");
@@ -209,13 +254,31 @@ function addFile(file, url) {
   const isFolder = Number(file.type) === 1;
   meta.textContent = (isFolder ? "Thư mục · " : "Tệp · ") + formatSize(file.size);
   info.append(name, meta);
+  if (!isFolder) {
+    const key = String(file.fileId ?? (file.name + "-" + selectableFiles.length));
+    selectableFiles.push({ key, file });
+    const label = document.createElement("label");
+    label.className = "file-select";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.fileKey = key;
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) selectedFiles.add(key);
+      else selectedFiles.delete(key);
+      updateSelectionToolbar();
+    });
+    label.append(checkbox, document.createTextNode("Chọn"));
+    row.append(label);
+  }
   const actions = document.createElement("div");
   actions.className = "file-actions";
   const button = makeButton(isFolder ? "Mở thư mục ›" : "Lấy link tải", () => isFolder ? open123PanFolder(file, url) : resolve123PanFile(file, url, button), isFolder ? "small folder-button" : "small");
   actions.append(button);
   row.append(info, actions);
   filesBox.append(row);
+  updateSelectionToolbar();
 }
+
 async function open123PanFolder(file, url) {
   if (!file.fileId) {
     setStatus("Mục này được đánh dấu là thư mục nhưng thiếu FileID nên chưa thể mở.", "error");
