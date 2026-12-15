@@ -2,7 +2,6 @@ import express from "express";
 
 const app = express();
 const PORT = Number(process.env.PORT || 10000);
-const API = "https://www.123pan.com/b/api";
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
@@ -77,7 +76,16 @@ function parse123Pan(url) {
   if (!allowed.some(domain => hostMatches(host, domain))) throw new Error("Domain không phải 123Pan.");
   const match = url.pathname.match(/\/(?:s|123pan)\/([A-Za-z0-9_-]+)/);
   if (!match) throw new Error("Không tìm thấy mã chia sẻ 123Pan trong link.");
-  return { shareKey: match[1], password: url.searchParams.get("pwd") || "" };
+  const shareKey = match[1];
+  const isShareHost = host.endsWith(".share.123pan.cn") || host === "share.123pan.cn";
+  return {
+    shareKey,
+    password: url.searchParams.get("pwd") || "",
+    apiOrigin: isShareHost ? url.origin : "https://www.123pan.com",
+    referer: isShareHost
+      ? url.origin + "/123pan/" + shareKey
+      : "https://www.123pan.com/s/" + shareKey
+  };
 }
 
 function googleDriveFile(url) {
@@ -149,9 +157,18 @@ function safePreview(value, link) {
 async function request123Pan(path, options = {}, link = null) {
   let response;
   try {
-    response = await fetch(API + path, {
+    const apiOrigin = link && link.apiOrigin ? link.apiOrigin : "https://www.123pan.com";
+    const requestHeaders = {
+      ...BASE_HEADERS,
+      "Origin": apiOrigin,
+      "Referer": link && link.referer ? link.referer : "https://www.123pan.com/",
+      "platform": "web",
+      "app-version": "3",
+      ...(options.headers || {})
+    };
+    response = await fetch(apiOrigin + "/b/api" + path, {
       ...options,
-      headers: { ...BASE_HEADERS, ...(options.headers || {}) },
+      headers: requestHeaders,
       signal: AbortSignal.timeout(25000)
     });
   } catch (error) {
