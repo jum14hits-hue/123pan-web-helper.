@@ -263,17 +263,20 @@ function safeArchiveName(value) {
   return (name && !name.split("").every(ch => ch === ".") ? name : "_").slice(0, 180) || "file";
 }
 
-async function collect123PanFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: new Set() }) {
+async function collect123PanFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: [], visited: new Set() }) {
   if (depth > 25) throw new Error("Thư mục lồng quá sâu; dừng để tránh vòng lặp.");
   const folderKey = String(parentFileId);
-  if (state.folders.has(folderKey)) return state;
-  state.folders.add(folderKey);
+  if (state.visited.has(folderKey)) return state;
+  state.visited.add(folderKey);
   const items = await list123Pan(link, folderKey);
   for (const item of items) {
     const name = safeArchiveName(item.name);
     const relativePath = prefix ? prefix + "/" + name : name;
     if (Number(item.type) === 1) {
-      if (item.fileId) await collect123PanFiles(link, String(item.fileId), relativePath, depth + 1, state);
+      if (item.fileId) {
+        state.folders.push({ fileId: String(item.fileId), path: relativePath });
+        await collect123PanFiles(link, String(item.fileId), relativePath, depth + 1, state);
+      }
     } else {
       state.files.push({ file: item, path: relativePath });
       if (state.files.length > 1000) throw new Error("Thư mục có hơn 1.000 tệp; giới hạn an toàn của bản ZIP hiện tại là 1.000 tệp.");
@@ -368,18 +371,46 @@ app.post("/api/archive", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
-    if (provider.id !== "123pan") return jsonError(res, 400, "Tạo ZIP toàn bộ thư mục hiện chỉ hỗ trợ link chia sẻ 123Pan.");
+    if (provider.id !== "123pan") return jsonError(res, 400, "Tạo ZIP hiện chỉ hỗ trợ link chia sẻ 123Pan.");
     const link = parse123Pan(url);
     const parentFileId = String(req.body && req.body.parentFileId || "0");
     if (!parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "ParentFileId không hợp lệ.");
+
     const collected = await collect123PanFiles(link, parentFileId);
     if (!collected.files.length) return jsonError(res, 404, "Không tìm thấy tệp trong thư mục này.");
+
+    let selectedIds = [];
+    try {
+      const raw = req.body && req.body.selectedIds;
+      selectedIds = Array.isArray(raw) ? raw.map(String) : raw ? JSON.parse(String(raw)).map(String) : [];
+    } catch {
+      return jsonError(res, 400, "Danh sách mục được chọn không hợp lệ.");
+    }
+    if (selectedIds.length > 0) {
+      if (selectedIds.length > 1000) return jsonError(res, 400, "Chỉ được chọn tối đa 1.000 mục.");
+      const selected = new Set(selectedIds);
+      const known = new Set([
+        ...collected.files.map(entry => String(entry.file.fileId)),
+        ...collected.folders.map(folder => String(folder.fileId))
+      ]);
+      const unknown = selectedIds.filter(id => !known.has(id));
+      if (unknown.length) return jsonError(res, 400, "Danh sách chọn có mục không thuộc thư mục chia sẻ hiện tại. Hãy tải lại danh sách.");
+      const selectedFolderPaths = collected.folders
+        .filter(folder => selected.has(String(folder.fileId)))
+        .map(folder => folder.path);
+      const isInsideSelectedFolder = path => selectedFolderPaths.some(folderPath => path.startsWith(folderPath + "/"));
+      collected.files = collected.files.filter(entry =>
+        selected.has(String(entry.file.fileId)) || isInsideSelectedFolder(entry.path)
+      );
+    }
+    if (!collected.files.length) return jsonError(res, 404, "Các mục đã chọn không chứa tệp nào.");
+
     const prepared = [];
     for (const entry of collected.files) {
       const downloadUrl = await get123PanDownloadUrl(link, entry.file);
       prepared.push({ ...entry, downloadUrl });
     }
-    const archiveName = safeArchiveName(req.body && req.body.archiveName || "123Pan-Toan-Bo-Thu-Muc") + ".zip";
+    const archiveName = safeArchiveName(req.body && req.body.archiveName || "123Pan-Tep-Da-Chon") + ".zip";
     res.status(200);
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encodeURIComponent(archiveName));
@@ -400,7 +431,11 @@ app.post("/api/archive", async (req, res) => {
         signal: AbortSignal.timeout(30 * 60 * 1000),
         redirect: "follow"
       });
-      if (!response.ok || !response.body) throw new Error("Không tải được nội dung tệp " + entry.path + " (HTTP " + response.status + ").");
+      if (!response.ok || !response.body) {
+        const error = new Error("Không tải được nội dung tệp " + entry.path + " (HTTP " + response.status + ").");
+        if (response.status === 403 || response.status === 429) error.message += " Nhà cung cấp có thể đang giới hạn quyền hoặc lưu lượng.";
+        throw error;
+      }
       const source = Readable.fromWeb(response.body);
       const sourceFinished = new Promise((resolve, reject) => {
         source.once("end", resolve);
@@ -417,7 +452,6 @@ app.post("/api/archive", async (req, res) => {
     else res.destroy(error);
   }
 });
-
 app.use("/api", (_req, res) => jsonError(res, 404, "API không tồn tại."));
 app.use(express.static("public", { extensions: ["html"] }));
 app.use((_req, res) => res.status(404).send("Không tìm thấy trang."));
