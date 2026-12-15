@@ -25,6 +25,7 @@ button{border:0;border-radius:12px;padding:13px 17px;background:var(--blue);colo
 button:disabled{opacity:.55;cursor:wait}
 .secondary{background:#253650;color:var(--text)}
 .small{padding:9px 12px;font-size:12px}
+.folder-button{background:#82aaff!important;color:#071225!important;opacity:1!important;filter:none!important;border:1px solid #b5ceff;min-width:112px;box-shadow:0 0 0 2px #82aaff22;font-weight:800}
 #status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0a1220;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 #status.ok{color:var(--green);border-color:#285943}
 #status.error{color:var(--red);border-color:#603b43}
@@ -210,7 +211,7 @@ function addFile(file, url) {
   info.append(name, meta);
   const actions = document.createElement("div");
   actions.className = "file-actions";
-  const button = makeButton(isFolder ? "Mở thư mục" : "Lấy link tải", () => isFolder ? open123PanFolder(file, url) : resolve123PanFile(file, url, button), "small");
+  const button = makeButton(isFolder ? "Mở thư mục ›" : "Lấy link tải", () => isFolder ? open123PanFolder(file, url) : resolve123PanFile(file, url, button), isFolder ? "small folder-button" : "small");
   actions.append(button);
   row.append(info, actions);
   filesBox.append(row);
