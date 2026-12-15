@@ -1,8 +1,11 @@
 {
-  "name": "123pan-web-helper",
-  "version": "1.0.0",
+  "name": "multicloud-web-helper",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js"
   },
