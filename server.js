@@ -194,7 +194,7 @@ async function request123Pan(path, options = {}, link = null) {
   console.log("123PAN RESPONSE", { path, status: response.status, code: data && data.code });
   if (!response.ok) throw new Error("Máy chủ 123Pan trả HTTP " + response.status + ".");
   if (data && data.code !== undefined && Number(data.code) !== 0) {
-    if (Number(data.code) === 5112) throw new Error("123Pan báo lỗi 5112: người chia sẻ không đủ lưu lượng chia sẻ.");
+    if (Number(data.code) === 5112) { const error = new Error("123Pan từ chối link với mã 5112: gói lưu lượng trích xuất/chia sẻ của người chia sẻ không đủ. Đây là giới hạn từ 123Pan; tài khoản người tải hoặc MultiCloud không thể tự tăng hạn mức."); error.providerCode = 5112; throw error; }
     throw new Error("123Pan (" + data.code + "): " + (data.message || data.msg || "Yêu cầu bị từ chối."));
   }
   return data;
@@ -290,7 +290,7 @@ app.post("/api/list", async (req, res) => {
     res.json({ success: true, provider: "123Pan", parentFileId, count: files.length, files });
   } catch (error) {
     console.error("LIST ERROR", error.message);
-    jsonError(res, 502, error.message);
+    jsonError(res, 502, error.message, { providerCode: error.providerCode || null });
   }
 });
 
@@ -329,7 +329,7 @@ app.post("/api/download", async (req, res) => {
     res.json({ success: true, provider: "123Pan", downloadUrl: safeDownloadUrl });
   } catch (error) {
     console.error("DOWNLOAD ERROR", error.message);
-    jsonError(res, 502, error.message);
+    jsonError(res, 502, error.message, { providerCode: error.providerCode || null });
   }
 });
 
