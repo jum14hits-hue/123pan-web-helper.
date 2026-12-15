@@ -1,283 +1,252 @@
-
 <!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>123Pan Web Helper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d18">
+<title>MultiCloud Helper</title>
 <style>
-:root {
-  color-scheme: dark;
-  --bg:#090b10;
-  --panel:#121722;
-  --line:#273244;
-  --muted:#9aa8bc;
-  --text:#f3f6fb;
-  --blue:#6d9cff;
-}
-* { box-sizing:border-box }
-body {
-  margin:0;
-  background:radial-gradient(900px 500px at 50% -10%,#1b2b48 0,transparent 65%),var(--bg);
-  color:var(--text);
-  font:15px system-ui,sans-serif;
-  min-height:100vh;
-  padding:28px 14px;
-}
-main { max-width:850px;margin:auto }
-.brand { display:flex;align-items:center;gap:12px;margin:8px 0 24px }
-.logo {
-  width:42px;height:42px;border-radius:13px;
-  background:linear-gradient(135deg,#77a8ff,#6257d9);
-  display:grid;place-items:center;font-weight:900;
-}
-.brand strong { font-size:19px }
-.sub { color:var(--muted);font-size:13px }
-.panel {
-  background:#111722ef;border:1px solid var(--line);
-  border-radius:20px;padding:22px;
-  box-shadow:0 18px 60px #0005;
-}
-h1 { font-size:clamp(24px,5vw,34px);margin:0 0 8px }
-.intro { color:var(--muted);line-height:1.55;margin-bottom:22px }
-label { display:block;font-size:13px;margin-bottom:8px }
-input {
-  width:100%;padding:15px 14px;border-radius:12px;
-  border:1px solid #35445c;background:#0b1019;
-  color:white;font:inherit;outline:none;
-}
-input:focus { border-color:var(--blue) }
-button {
-  border:0;border-radius:12px;padding:13px 18px;
-  font:600 14px system-ui;cursor:pointer;
-  background:var(--blue);color:#08111f;
-}
-button:disabled { opacity:.55;cursor:wait }
-.actions { display:flex;gap:10px;margin-top:12px;flex-wrap:wrap }
-.secondary { background:#263247;color:#e7eefb }
-#status {
-  margin-top:16px;color:var(--muted);
-  font-size:14px;white-space:pre-wrap;line-height:1.5;
-}
-.error { color:#ff9696!important }
-.ok { color:#9fe0b6!important }
-#files { margin-top:20px;display:grid;gap:9px }
-.file {
-  display:flex;gap:12px;align-items:center;
-  justify-content:space-between;border:1px solid var(--line);
-  border-radius:13px;padding:13px;background:#0c121c;
-}
-.fname { min-width:0;overflow-wrap:anywhere;font-weight:550 }
-.meta { font-size:12px;color:var(--muted);margin-top:4px }
-.file button { flex:none;padding:9px 12px;font-size:12px }
-.notice {
-  font-size:12px;color:var(--muted);line-height:1.55;
-  margin-top:20px;border-top:1px solid var(--line);padding-top:15px;
-}
-a { color:#8eb5ff;overflow-wrap:anywhere }
-@media(max-width:540px) {
-  body { padding:18px 10px }
-  .panel { padding:17px }
-  .file { align-items:flex-start;flex-direction:column }
-  .file button { width:100% }
-}
+:root{color-scheme:dark;--bg:#080d18;--panel:#111a2a;--panel2:#0c1422;--line:#263650;--text:#edf3ff;--muted:#9aabc5;--blue:#82aaff;--green:#7de0b0;--red:#ff9292;--amber:#ffd27d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:24px 13px 40px;background:radial-gradient(850px 420px at 50% -8%,#203c68 0,transparent 68%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:880px;margin:auto}
+header{display:flex;align-items:center;gap:12px;margin:5px 0 22px}
+.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(140deg,#8ab5ff,#6658d9);display:grid;place-items:center;color:#07101f;font-weight:900;font-size:15px;box-shadow:0 8px 28px #526ed944}
+.brand{font-weight:800;font-size:18px;letter-spacing:.1px}
+.tagline{font-size:12px;color:var(--muted)}
+.panel{border:1px solid var(--line);border-radius:22px;padding:clamp(17px,4vw,27px);background:linear-gradient(155deg,#141f32f5,#0e1624f5);box-shadow:0 20px 65px #0006}
+h1{font-size:clamp(25px,6vw,36px);line-height:1.15;margin:0 0 9px}
+.intro{color:var(--muted);margin:0 0 23px}
+label{display:block;font-size:13px;font-weight:650;margin:0 0 8px}
+.input-wrap{display:flex;gap:9px;align-items:stretch}
+input{min-width:0;flex:1;padding:15px 14px;border:1px solid #344865;border-radius:13px;background:#080f1c;color:var(--text);font:inherit;outline:none}
+input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #82aaff1b}
+button{border:0;border-radius:12px;padding:13px 17px;background:var(--blue);color:#071225;font:700 14px system-ui;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+.secondary{background:#253650;color:var(--text)}
+.small{padding:9px 12px;font-size:12px}
+#status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0a1220;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+#status.ok{color:var(--green);border-color:#285943}
+#status.error{color:var(--red);border-color:#603b43}
+#status.warn{color:var(--amber);border-color:#67532f}
+.result{margin-top:16px;border:1px solid var(--line);border-radius:15px;background:#0b1422;padding:15px}
+.result-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.provider{font-size:16px;font-weight:800}
+.pill{font-size:11px;padding:4px 8px;border-radius:999px;background:#263957;color:#bcd2ff}
+.description{font-size:13px;color:var(--muted);margin-top:7px}
+#files{display:grid;gap:9px;margin-top:14px}
+.file{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:13px;padding:12px;background:#0a1220}
+.file-info{min-width:0;overflow-wrap:anywhere}
+.file-name{font-weight:650}
+.file-meta{font-size:12px;color:var(--muted);margin-top:3px}
+.file-actions{display:flex;gap:7px;flex:none}
+.notice{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.65}
+.provider-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+.provider-chip{border:1px solid var(--line);border-radius:11px;padding:9px 10px;background:#0b1422}
+.provider-chip b{display:block;font-size:12px}
+.provider-chip span{font-size:11px;color:var(--muted)}
+footer{text-align:center;color:#71829c;font-size:11px;margin:15px 0 0}
+@media(max-width:560px){body{padding:16px 10px 30px}.input-wrap{flex-direction:column}.input-wrap button{width:100%}.file{align-items:stretch;flex-direction:column}.file-actions button{flex:1}.provider-grid{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
 <main>
-<div class="brand">
-  <div class="logo">123</div>
-  <div>
-    <strong>123Pan Web Helper</strong>
-    <div class="sub">Công cụ đọc danh sách tệp chia sẻ</div>
-  </div>
-</div>
+<header>
+  <div class="logo">MC</div>
+  <div><div class="brand">MultiCloud Helper</div><div class="tagline">Phân tích link chia sẻ · Công cụ đa nền tảng</div></div>
+</header>
 
 <section class="panel">
-<h1>Tải tệp từ 123Pan</h1>
-<p class="intro">
-Dán link chia sẻ để kiểm tra danh sách tệp và xem 123Pan có cấp quyền tải trực tiếp hay không.
-</p>
+<h1>Một nơi cho nhiều cloud</h1>
+<p class="intro">Dán link chia sẻ hoặc link tải HTTPS. Hệ thống sẽ nhận diện nhà cung cấp và kiểm tra cách xử lý phù hợp.</p>
 
 <form id="form">
-<label for="share">Link chia sẻ 123Pan</label>
-<input id="share" type="url" required
-placeholder="https://www.123pan.com/s/xxxxxx?pwd=xxxx">
-<div class="actions">
+<label for="share">Link chia sẻ / link tải</label>
+<div class="input-wrap">
+<input id="share" type="url" inputmode="url" autocomplete="url" required placeholder="Dán link Google Drive, Dropbox, OneDrive, 123Pan…">
 <button id="submit" type="submit">Phân tích link</button>
-<button class="secondary" type="button" id="clear">Xóa</button>
 </div>
 </form>
 
-<div id="status" role="status">
-Chưa có link nào được phân tích.
-</div>
-
+<div id="status" role="status" aria-live="polite">Sẵn sàng. Chưa có link nào được phân tích.</div>
+<div id="result"></div>
 <div id="files"></div>
 
 <div class="notice">
-Công cụ không đăng nhập thay bạn và không vượt qua giới hạn truy cập của 123Pan.
-Nếu 123Pan yêu cầu đăng nhập hoặc báo thiếu lưu lượng chia sẻ,
-cần quyền tải hợp lệ từ chính 123Pan.
-Không nhập mật khẩu tài khoản hay mã OTP vào trang này.
+<b>Phạm vi hỗ trợ hiện tại</b><br>
+Google Drive: tệp công khai · Dropbox: link chia sẻ công khai · OneDrive: link chia sẻ công khai · Box: link chia sẻ công khai · HTTPS: link tải trực tiếp · 123Pan: API thử nghiệm.<br><br>
+MEGA, Quark, Aliyun, Baidu, Lanzou, UC, Tianyi, Weiyun, PikPak, 115, Xunlei, MediaFire, pCloud, TeraBox và Yandex hiện được nhận diện nhưng chưa có bộ tải tự động ổn định. Không có công cụ nào có thể bảo đảm tải nếu link riêng tư, hết hạn, thiếu quyền, yêu cầu đăng nhập hoặc bị giới hạn bởi nhà cung cấp. Không nhập mật khẩu tài khoản hay OTP vào đây.
 </div>
 </section>
+<footer>MultiCloud Helper · v2.0.0</footer>
 </main>
 
 <script>
 const form = document.querySelector("#form");
 const input = document.querySelector("#share");
 const statusBox = document.querySelector("#status");
+const resultBox = document.querySelector("#result");
 const filesBox = document.querySelector("#files");
 const submit = document.querySelector("#submit");
 
-const fmt = value => {
-  let n = Number(value || 0);
-  if (n < 1024) return n + " B";
-
-  const units = ["KB","MB","GB","TB"];
-  let i = -1;
-
-  do {
-    n /= 1024;
-    i++;
-  } while (n >= 1024 && i < units.length - 1);
-
-  return n.toFixed(2) + " " + units[i];
-};
-
-function status(message, kind = "") {
+function setStatus(message, kind) {
   statusBox.textContent = message;
-  statusBox.className = kind;
+  statusBox.className = kind || "";
 }
-
+function formatSize(value) {
+  let n = Number(value || 0);
+  if (!Number.isFinite(n) || n <= 0) return "Không rõ dung lượng";
+  const units = ["B","KB","MB","GB","TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i === 0 ? 0 : 2) + " " + units[i];
+}
 async function readJSON(response) {
-  const text = await response.text();
-
+  const raw = await response.text();
   let data;
-
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error(
-      "Server không trả JSON. Kiểm tra Render Logs và deployment."
-    );
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      data.error || data.message || "Yêu cầu thất bại."
-    );
-  }
-
+  try { data = JSON.parse(raw); }
+  catch { throw new Error("Máy chủ không trả JSON. Hãy kiểm tra trạng thái Render/deployment."); }
+  if (!response.ok || data.success === false) throw new Error(data.error || "Yêu cầu thất bại.");
   return data;
 }
-
+function makeButton(label, action, extraClass) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  if (extraClass) button.className = extraClass;
+  button.addEventListener("click", action);
+  return button;
+}
+function showProvider(provider) {
+  resultBox.replaceChildren();
+  const card = document.createElement("section");
+  card.className = "result";
+  const head = document.createElement("div");
+  head.className = "result-head";
+  const name = document.createElement("div");
+  name.className = "provider";
+  name.textContent = provider.name;
+  const mode = document.createElement("span");
+  mode.className = "pill";
+  const labels = {
+    experimental: "Thử nghiệm",
+    "public-file": "Tệp công khai",
+    "public-link": "Link công khai",
+    direct: "Link trực tiếp",
+    "detected-only": "Chỉ nhận diện"
+  };
+  mode.textContent = labels[provider.mode] || provider.mode;
+  head.append(name, mode);
+  const note = document.createElement("div");
+  note.className = "description";
+  note.textContent = provider.note || "";
+  card.append(head, note);
+  if (provider.canResolve && provider.downloadUrl) {
+    const actions = document.createElement("div");
+    actions.className = "file-actions";
+    actions.style.marginTop = "13px";
+    const open = makeButton("Mở link tải", () => {
+      window.open(provider.downloadUrl, "_blank", "noopener,noreferrer");
+    });
+    const copy = makeButton("Sao chép link", async () => {
+      try {
+        await navigator.clipboard.writeText(provider.downloadUrl);
+        setStatus("Đã sao chép link tải.", "ok");
+      } catch {
+        setStatus("Không thể tự sao chép. Hãy mở link tải để tiếp tục.", "warn");
+      }
+    }, "secondary");
+    actions.append(open, copy);
+    card.append(actions);
+  }
+  resultBox.append(card);
+}
+async function analyze123Pan(url) {
+  setStatus("Đã nhận diện 123Pan. Đang thử lấy danh sách tệp…", "");
+  const response = await fetch("/api/list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url })
+  });
+  const data = await readJSON(response);
+  setStatus("Đọc được " + data.count + " mục từ 123Pan.", "ok");
+  for (const file of data.files || []) addFile(file, url);
+}
+function addFile(file, url) {
+  const row = document.createElement("div");
+  row.className = "file";
+  const info = document.createElement("div");
+  info.className = "file-info";
+  const name = document.createElement("div");
+  name.className = "file-name";
+  name.textContent = file.name || "Tệp không tên";
+  const meta = document.createElement("div");
+  meta.className = "file-meta";
+  const isFolder = Number(file.type) === 1;
+  meta.textContent = (isFolder ? "Thư mục · " : "Tệp · ") + formatSize(file.size);
+  info.append(name, meta);
+  const actions = document.createElement("div");
+  actions.className = "file-actions";
+  const button = makeButton(isFolder ? "Thư mục" : "Lấy link tải", () => resolve123PanFile(file, url, button), "small");
+  if (isFolder) button.disabled = true;
+  actions.append(button);
+  row.append(info, actions);
+  filesBox.append(row);
+}
+async function resolve123PanFile(file, url, button) {
+  button.disabled = true;
+  button.textContent = "Đang xử lý…";
+  try {
+    const response = await fetch("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, file })
+    });
+    const data = await readJSON(response);
+    const actions = document.createElement("div");
+    actions.className = "file-actions";
+    const open = makeButton("Tải tệp", () => window.open(data.downloadUrl, "_blank", "noopener,noreferrer"), "small");
+    const copy = makeButton("Sao chép", async () => {
+      try { await navigator.clipboard.writeText(data.downloadUrl); setStatus("Đã sao chép URL tải.", "ok"); }
+      catch { setStatus("Không thể sao chép URL trên trình duyệt này.", "warn"); }
+    }, "small secondary");
+    actions.append(open, copy);
+    button.replaceWith(actions);
+    setStatus("123Pan đã cấp URL tải. Bạn có thể mở link để tải.", "ok");
+  } catch (error) {
+    setStatus(error.message, "error");
+    button.disabled = false;
+    button.textContent = "Thử lại";
+  }
+}
 form.addEventListener("submit", async event => {
   event.preventDefault();
-
-  filesBox.replaceChildren();
+  const url = input.value.trim();
+  if (!url) return;
   submit.disabled = true;
-  status("Đang kết nối 123Pan…");
-
+  filesBox.replaceChildren();
+  resultBox.replaceChildren();
+  setStatus("Đang phân tích nhà cung cấp…", "");
   try {
-    const response = await fetch("/api/list", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        url:input.value.trim()
-      })
+    const response = await fetch("/api/inspect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url })
     });
-
     const data = await readJSON(response);
-
-    status(
-      `Đã đọc được ${data.count} tệp. Chọn tệp để kiểm tra quyền tải.`,
-      "ok"
-    );
-
-    for (const file of data.files || []) {
-      const row = document.createElement("div");
-      row.className = "file";
-
-      const info = document.createElement("div");
-      info.style.minWidth = "0";
-
-      const name = document.createElement("div");
-      name.className = "fname";
-      name.textContent = file.name;
-
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = fmt(file.size);
-
-      info.append(name, meta);
-
-      const button = document.createElement("button");
-      button.textContent = "Kiểm tra tải";
-
-      button.addEventListener("click", () => {
-        checkDownload(file, button);
-      });
-
-      row.append(info, button);
-      filesBox.append(row);
+    showProvider(data.provider);
+    if (data.provider.id === "123pan") {
+      await analyze123Pan(url);
+    } else if (data.provider.canResolve) {
+      setStatus("Đã nhận diện " + data.provider.name + ". Link xử lý đã sẵn sàng; quyền tải còn phụ thuộc cài đặt chia sẻ của nhà cung cấp.", "ok");
+    } else {
+      setStatus(data.provider.note || "Đã nhận diện nhưng chưa thể tạo link tải tự động.", "warn");
     }
-
   } catch (error) {
-    status(error.message, "error");
+    setStatus(error.message, "error");
   } finally {
     submit.disabled = false;
   }
-});
-
-async function checkDownload(file, button) {
-  button.disabled = true;
-  button.textContent = "Đang kiểm tra…";
-
-  status("Đang yêu cầu URL tải từ 123Pan…");
-
-  try {
-    const response = await fetch("/api/download", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        url:input.value.trim(),
-        file
-      })
-    });
-
-    const data = await readJSON(response);
-
-    const link = document.createElement("a");
-    link.href = data.downloadUrl;
-    link.rel = "noopener noreferrer";
-    link.target = "_blank";
-    link.textContent = "Mở link tải: " + file.name;
-
-    const wrap = document.createElement("div");
-    wrap.className = "file";
-    wrap.append(link);
-
-    filesBox.prepend(wrap);
-
-    status(
-      "123Pan đã cấp URL tải. Nhấn liên kết mới để tải tệp.",
-      "ok"
-    );
-
-  } catch (error) {
-    status(error.message, "error");
-  } finally {
-    button.disabled = false;
-    button.textContent = "Kiểm tra tải";
-  }
-}
-
-document.querySelector("#clear").addEventListener("click", () => {
-  input.value = "";
-  filesBox.replaceChildren();
-  status("Đã xóa.");
 });
 </script>
 </body>
