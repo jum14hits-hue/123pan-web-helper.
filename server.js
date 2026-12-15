@@ -1,10 +1,13 @@
 import express from "express";
+import archiver from "archiver";
+import { Readable } from "node:stream";
 
 const app = express();
 const PORT = Number(process.env.PORT || 10000);
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
 const BASE_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
@@ -219,16 +222,63 @@ function normalize123PanFile(file) {
 
 async function list123Pan(link, parentFileId = "0") {
   const safeParentId = String(parentFileId || "0");
-  if (!/^\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
-  const params = new URLSearchParams({
-    limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
-    shareKey: link.shareKey, SharePwd: link.password,
-    ParentFileId: safeParentId, Page: "1"
+  if (!/^\\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
+  const allFiles = [];
+  for (let page = 1; page <= 100; page++) {
+    const params = new URLSearchParams({
+      limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
+      shareKey: link.shareKey, SharePwd: link.password,
+      ParentFileId: safeParentId, Page: String(page)
+    });
+    const data = await request123Pan("/share/get?" + params.toString(), {}, link);
+    const batch = getInfoList(data).map(normalize123PanFile);
+    allFiles.push(...batch);
+    if (batch.length < 100) break;
+  }
+  console.log("123PAN FILE COUNT", allFiles.length);
+  return allFiles;
+}
+
+async function get123PanDownloadUrl(link, file) {
+  if (file.downloadUrl) return parseUrl(file.downloadUrl).toString();
+  if (!file.fileId) throw new Error("Thiếu FileID của tệp " + (file.name || ""));
+  if (!file.etag) throw new Error("123Pan không cung cấp Etag cho tệp " + (file.name || "") + ".");
+  const body = new URLSearchParams({
+    Etag: String(file.etag), FileID: String(file.fileId),
+    S3keyFlag: String(file.s3KeyFlag || ""),
+    ShareKey: link.shareKey, Size: String(file.size || 0)
   });
-  const data = await request123Pan("/share/get?" + params.toString(), {}, link);
-  const files = getInfoList(data).map(normalize123PanFile);
-  console.log("123PAN FILE COUNT", files.length);
-  return files;
+  const data = await request123Pan("/share/download/info", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString()
+  }, link);
+  const downloadUrl = data && data.data && (data.data.DownloadURL || data.data.DownloadUrl || data.data.downloadUrl) || "";
+  if (!downloadUrl) throw new Error("123Pan không cấp URL tải cho " + (file.name || "tệp") + ".");
+  return parseUrl(downloadUrl).toString();
+}
+
+function safeArchiveName(value) {
+  return String(value || "file").replace(/[\\/:*?"<>|\\u0000-\\u001f]/g, "_").replace(/^\\.+$/, "_").slice(0, 180) || "file";
+}
+
+async function collect123PanFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: new Set() }) {
+  if (depth > 25) throw new Error("Thư mục lồng quá sâu; dừng để tránh vòng lặp.");
+  const folderKey = String(parentFileId);
+  if (state.folders.has(folderKey)) return state;
+  state.folders.add(folderKey);
+  const items = await list123Pan(link, folderKey);
+  for (const item of items) {
+    const name = safeArchiveName(item.name);
+    const relativePath = prefix ? prefix + "/" + name : name;
+    if (Number(item.type) === 1) {
+      if (item.fileId) await collect123PanFiles(link, String(item.fileId), relativePath, depth + 1, state);
+    } else {
+      state.files.push({ file: item, path: relativePath });
+      if (state.files.length > 1000) throw new Error("Thư mục có hơn 1.000 tệp; giới hạn an toàn của bản ZIP hiện tại là 1.000 tệp.");
+    }
+  }
+  return state;
 }
 
 app.get("/health", (_req, res) => res.json({
@@ -298,38 +348,63 @@ app.post("/api/download", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
-
     if (provider.id !== "123pan") {
       const resolved = resolvePublicDownload(url, provider);
       return res.json({ success: true, provider: provider.name, method: resolved.method, downloadUrl: resolved.downloadUrl });
     }
-
     const link = parse123Pan(url);
     const file = req.body && req.body.file || {};
-    if (file.downloadUrl) {
-      const candidate = parseUrl(file.downloadUrl);
-      return res.json({ success: true, provider: "123Pan", downloadUrl: candidate.toString() });
-    }
-    if (!file.fileId) throw new Error("Thiếu FileID. Hãy phân tích lại link và chọn tệp.");
-    if (!file.etag) throw new Error("123Pan không cung cấp Etag cho mục này. Chưa thể tạo yêu cầu tải hợp lệ.");
-
-    const body = new URLSearchParams({
-      Etag: String(file.etag), FileID: String(file.fileId),
-      S3keyFlag: String(file.s3KeyFlag || ""),
-      ShareKey: link.shareKey, Size: String(file.size || 0)
-    });
-    const data = await request123Pan("/share/download/info", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString()
-    }, link);
-    const downloadUrl = data && data.data && (data.data.DownloadURL || data.data.DownloadUrl || data.data.downloadUrl) || "";
-    if (!downloadUrl) throw new Error("123Pan không cấp URL tải trực tiếp cho tệp này.");
-    const safeDownloadUrl = parseUrl(downloadUrl).toString();
-    res.json({ success: true, provider: "123Pan", downloadUrl: safeDownloadUrl });
+    const downloadUrl = await get123PanDownloadUrl(link, file);
+    res.json({ success: true, provider: "123Pan", downloadUrl });
   } catch (error) {
     console.error("DOWNLOAD ERROR", error.message);
     jsonError(res, 502, error.message, { providerCode: error.providerCode || null });
+  }
+});
+
+app.post("/api/archive", async (req, res) => {
+  let archive;
+  try {
+    const url = parseUrl(req.body && req.body.url);
+    const provider = detectProvider(url);
+    if (provider.id !== "123pan") return jsonError(res, 400, "Tạo ZIP toàn bộ thư mục hiện chỉ hỗ trợ link chia sẻ 123Pan.");
+    const link = parse123Pan(url);
+    const parentFileId = String(req.body && req.body.parentFileId || "0");
+    if (!/^\\d+$/.test(parentFileId)) return jsonError(res, 400, "ParentFileId không hợp lệ.");
+    const collected = await collect123PanFiles(link, parentFileId);
+    if (!collected.files.length) return jsonError(res, 404, "Không tìm thấy tệp trong thư mục này.");
+    const prepared = [];
+    for (const entry of collected.files) {
+      const downloadUrl = await get123PanDownloadUrl(link, entry.file);
+      prepared.push({ ...entry, downloadUrl });
+    }
+    const archiveName = safeArchiveName(req.body && req.body.archiveName || "123Pan-Toan-Bo-Thu-Muc") + ".zip";
+    res.status(200);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encodeURIComponent(archiveName));
+    res.setHeader("Cache-Control", "no-store");
+    archive = archiver("zip", { zlib: { level: 0 } });
+    archive.on("warning", error => console.warn("ZIP WARNING", error.message));
+    archive.on("error", error => {
+      console.error("ZIP ERROR", error.message);
+      res.destroy(error);
+    });
+    archive.pipe(res);
+    for (const entry of prepared) {
+      const response = await fetch(entry.downloadUrl, {
+        headers: { "User-Agent": BASE_HEADERS["User-Agent"] },
+        signal: AbortSignal.timeout(30 * 60 * 1000),
+        redirect: "follow"
+      });
+      if (!response.ok || !response.body) throw new Error("Không tải được nội dung tệp " + entry.path + " (HTTP " + response.status + ").");
+      archive.append(Readable.fromWeb(response.body), { name: entry.path });
+    }
+    await archive.finalize();
+  } catch (error) {
+    console.error("ARCHIVE ERROR", error.message);
+    if (archive) { try { archive.abort(); } catch {} }
+    if (!res.headersSent) jsonError(res, 502, error.message, { providerCode: error.providerCode || null });
+    else res.destroy(error);
   }
 });
 
