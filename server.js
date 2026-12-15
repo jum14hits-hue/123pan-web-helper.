@@ -219,7 +219,7 @@ function normalize123PanFile(file) {
 
 async function list123Pan(link, parentFileId = "0") {
   const safeParentId = String(parentFileId || "0");
-  if (!/^\\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
+  if (!/^\d+$/.test(safeParentId)) throw new Error("ParentFileId không hợp lệ.");
   const params = new URLSearchParams({
     limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
     shareKey: link.shareKey, SharePwd: link.password,
