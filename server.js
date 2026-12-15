@@ -1,449 +1,318 @@
-
 import express from "express";
 
 const app = express();
-const PORT = process.env.PORT || 10000;
+const PORT = Number(process.env.PORT || 10000);
 const API = "https://www.123pan.com/b/api";
 
+app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 
-const HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-  Accept: "application/json, text/plain, */*",
-  Referer: "https://www.123pan.com/"
+const BASE_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
+  "Accept": "application/json, text/plain, */*",
+  "Referer": "https://www.123pan.com/"
 };
 
-const sleep = ms =>
-  new Promise(resolve => setTimeout(resolve, ms));
+const PROVIDERS = [
+  { id: "123pan", name: "123Pan", hosts: ["123pan.com", "www.123pan.com", "share.123pan.cn"], mode: "experimental", note: "Đọc danh sách và xin URL tải qua API chia sẻ. API của 123Pan có thể thay đổi hoặc từ chối link." },
+  { id: "gdrive", name: "Google Drive", hosts: ["drive.google.com", "docs.google.com"], mode: "public-file", note: "Hỗ trợ link tệp công khai; thư mục và tệp cần quyền đăng nhập không được hỗ trợ." },
+  { id: "dropbox", name: "Dropbox", hosts: ["dropbox.com", "www.dropbox.com", "dl.dropboxusercontent.com"], mode: "public-link", note: "Chuyển link chia sẻ công khai sang chế độ tải trực tiếp." },
+  { id: "onedrive", name: "OneDrive", hosts: ["onedrive.live.com", "1drv.ms", "sharepoint.com"], mode: "public-link", note: "Thử chuyển link chia sẻ công khai sang endpoint tải của OneDrive." },
+  { id: "box", name: "Box", hosts: ["app.box.com", "www.box.com", "box.com"], mode: "public-link", note: "Hỗ trợ link chia sẻ công khai bằng tham số tải." },
+  { id: "direct", name: "Link tải trực tiếp", hosts: [], mode: "direct", note: "Mở link HTTPS trực tiếp do người dùng cung cấp." }
+];
 
-function parseShareLink(raw) {
-  let url;
+const DETECT_ONLY = [
+  ["mega", "MEGA", ["mega.nz", "mega.co.nz"]],
+  ["quark", "Quark", ["pan.quark.cn"]],
+  ["aliyun", "Aliyun Drive", ["alipan.com", "aliyundrive.com"]],
+  ["baidu", "Baidu Netdisk", ["pan.baidu.com"]],
+  ["lanzou", "Lanzou", ["lanzou.com", "lanzoui.com", "lanzoux.com", "lanzn.com"]],
+  ["uc", "UC Drive", ["drive.uc.cn"]],
+  ["tianyi", "Tianyi Cloud", ["cloud.189.cn"]],
+  ["weiyun", "Weiyun", ["weiyun.com"]],
+  ["pikpak", "PikPak", ["mypikpak.com", "pikpak.com"]],
+  ["115", "115 Cloud", ["115.com", "115cdn.com"]],
+  ["xunlei", "Xunlei", ["cloud.xunlei.com"]],
+  ["mediafire", "MediaFire", ["mediafire.com", "www.mediafire.com"]],
+  ["pcloud", "pCloud", ["pcloud.com", "u.pcloud.link"]],
+  ["terabox", "TeraBox", ["terabox.com", "1024terabox.com", "4funbox.com"]],
+  ["yandex", "Yandex Disk", ["disk.yandex.com", "yadi.sk"]]
+];
 
-  try {
-    url = new URL(String(raw || "").trim());
-  } catch {
-    throw new Error("Link không hợp lệ.");
-  }
-
-  const host = url.hostname.toLowerCase();
-
-  const valid =
-    host === "www.123pan.com" ||
-    host === "123pan.com" ||
-    /^(?:\d+\.)?share\.123pan\.cn$/.test(host);
-
-  if (!valid) {
-    throw new Error("Không hỗ trợ domain 123Pan này.");
-  }
-
-  const match = url.pathname.match(
-    /\/(?:s|123pan)\/([A-Za-z0-9_-]+)/
-  );
-
-  if (!match) {
-    throw new Error("Không tìm thấy mã chia sẻ.");
-  }
-
-  return {
-    shareKey: match[1],
-    password: url.searchParams.get("pwd") || ""
-  };
+function jsonError(res, status, message, extra = {}) {
+  return res.status(status).json({ success: false, error: message, ...extra });
 }
 
-function getNetworkError(error) {
-  const cause = error?.cause;
+function parseUrl(raw) {
+  let url;
+  try { url = new URL(String(raw || "").trim()); }
+  catch { throw new Error("Link không hợp lệ. Hãy dán URL đầy đủ bắt đầu bằng https://."); }
+  if (url.protocol !== "https:") throw new Error("Chỉ chấp nhận link HTTPS an toàn.");
+  if (url.username || url.password) throw new Error("Không chấp nhận URL có thông tin đăng nhập nhúng.");
+  return url;
+}
 
+function hostMatches(host, domain) {
+  return host === domain || host.endsWith("." + domain);
+}
+
+function detectProvider(url) {
+  const host = url.hostname.toLowerCase();
+  for (const p of PROVIDERS) {
+    if (p.hosts.some(domain => hostMatches(host, domain))) return p;
+  }
+  for (const item of DETECT_ONLY) {
+    const id = item[0], name = item[1], hosts = item[2];
+    if (hosts.some(domain => hostMatches(host, domain))) {
+      return { id, name, mode: "detected-only", note: "Đã nhận diện link nhưng chưa có bộ giải mã/tải ổn định. Dịch vụ có thể cần API hoặc quyền truy cập riêng." };
+    }
+  }
+  return { ...PROVIDERS.find(p => p.id === "direct"), name: "Link HTTPS khác" };
+}
+
+function parse123Pan(url) {
+  const host = url.hostname.toLowerCase();
+  const allowed = ["123pan.com", "www.123pan.com", "share.123pan.cn"];
+  if (!allowed.some(domain => hostMatches(host, domain))) throw new Error("Domain không phải 123Pan.");
+  const match = url.pathname.match(/\/(?:s|123pan)\/([A-Za-z0-9_-]+)/);
+  if (!match) throw new Error("Không tìm thấy mã chia sẻ 123Pan trong link.");
+  return { shareKey: match[1], password: url.searchParams.get("pwd") || "" };
+}
+
+function googleDriveFileId(url) {
+  const patterns = [
+    /\/file\/d\/([A-Za-z0-9_-]+)/,
+    /\/document\/d\/([A-Za-z0-9_-]+)/,
+    /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/,
+    /\/presentation\/d\/([A-Za-z0-9_-]+)/
+  ];
+  for (const pattern of patterns) {
+    const match = url.pathname.match(pattern);
+    if (match) return match[1];
+  }
+  return url.searchParams.get("id") || "";
+}
+
+function toBase64Url(value) {
+  return Buffer.from(value, "utf8").toString("base64")
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function resolvePublicDownload(url, provider) {
+  const out = new URL(url.toString());
+  if (provider.id === "gdrive") {
+    const id = googleDriveFileId(url);
+    if (!id) throw new Error("Không tìm thấy mã tệp Google Drive. Link thư mục chưa được hỗ trợ.");
+    return { downloadUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(id), method: "Google Drive public file" };
+  }
+  if (provider.id === "dropbox") {
+    out.searchParams.set("dl", "1");
+    out.searchParams.delete("raw");
+    return { downloadUrl: out.toString(), method: "Dropbox shared link" };
+  }
+  if (provider.id === "onedrive") {
+    const shareToken = "u!" + toBase64Url(url.toString());
+    return { downloadUrl: "https://api.onedrive.com/v1.0/shares/" + shareToken + "/root/content", method: "OneDrive public share endpoint" };
+  }
+  if (provider.id === "box") {
+    out.searchParams.set("download", "1");
+    return { downloadUrl: out.toString(), method: "Box public shared link" };
+  }
+  if (provider.id === "direct") {
+    return { downloadUrl: url.toString(), method: "HTTPS direct link" };
+  }
+  throw new Error("Nhà cung cấp này hiện mới nhận diện link, chưa hỗ trợ tạo link tải.");
+}
+
+function networkInfo(error) {
+  const cause = error && error.cause;
   return {
-    message: error?.message || "Unknown error",
-    name: error?.name || "Error",
-    causeMessage: cause?.message || "",
-    causeCode: cause?.code || "",
-    causeName: cause?.name || "",
-    code:
-      cause?.code ||
-      error?.code ||
-      cause?.name ||
-      error?.name ||
-      "UNKNOWN"
+    name: error && error.name || "Error",
+    code: cause && cause.code || error && error.code || cause && cause.name || error && error.name || "UNKNOWN",
+    message: error && error.message || "Lỗi mạng không xác định"
   };
 }
 
 function safePreview(value, link) {
-  let output = String(value || "").slice(0, 500);
-
-  if (link?.shareKey) {
-    output = output.replaceAll(
-      link.shareKey,
-      "[REDACTED_SHARE_KEY]"
-    );
+  let output = String(value || "").slice(0, 350);
+  for (const secret of [link && link.shareKey, link && link.password]) {
+    if (secret) output = output.replaceAll(secret, "[REDACTED]");
   }
-
-  if (link?.password) {
-    output = output.replaceAll(
-      link.password,
-      "[REDACTED_PASSWORD]"
-    );
-  }
-
   return output;
 }
 
-function isTemporaryNetworkError(error) {
-  const info = getNetworkError(error);
-  const code = String(info.code).toUpperCase();
-
-  return (
-    error instanceof TypeError ||
-    code.includes("TIMEOUT") ||
-    code.includes("ECONNRESET") ||
-    code.includes("ECONNREFUSED") ||
-    code.includes("EAI_AGAIN") ||
-    code.includes("ENOTFOUND") ||
-    code.includes("UND_ERR")
-  );
-}
-
-async function requestAPI(path, options = {}, link = null) {
-  const requestUrl = API + path;
-  let lastError;
-
-  // Thử tối đa 3 lần, chỉ khi gặp lỗi kết nối.
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    let response;
-
-    try {
-      response = await fetch(requestUrl, {
-        ...options,
-        headers: {
-          ...HEADERS,
-          ...(options.headers || {})
-        },
-        signal: AbortSignal.timeout(30000)
-      });
-    } catch (error) {
-      lastError = error;
-      const info = getNetworkError(error);
-
-      console.error("123PAN NETWORK ERROR:", {
-        attempt,
-        maxAttempts: 3,
-        endpoint: path,
-        ...info
-      });
-
-      if (
-        attempt < 3 &&
-        isTemporaryNetworkError(error)
-      ) {
-        await sleep(attempt * 1500);
-        continue;
-      }
-
-      throw new Error(
-        `Không kết nối được 123Pan: ${info.code} - ${info.message}`
-      );
-    }
-
-    const contentType =
-      response.headers.get("content-type") || "(không có)";
-
-    const responseText = await response.text();
-
-    let data;
-
-    try {
-      data = JSON.parse(
-        responseText.replace(/^\uFEFF/, "")
-      );
-    } catch {
-      console.error("123PAN NON-JSON RESPONSE:", {
-        endpoint: path,
-        status: response.status,
-        statusText: response.statusText,
-        contentType,
-        finalUrl: (() => {
-          try {
-            const u = new URL(response.url);
-            return u.origin + u.pathname;
-          } catch {
-            return "(unknown)";
-          }
-        })(),
-        preview: safePreview(responseText, link)
-      });
-
-      throw new Error(
-        `123Pan trả về dữ liệu không phải JSON (HTTP ${response.status}, ${contentType}).`
-      );
-    }
-
-    console.log("123PAN API RESPONSE:", {
-      endpoint: path,
-      status: response.status,
-      contentType,
-      code: data?.code ?? "(không có)"
+async function request123Pan(path, options = {}, link = null) {
+  let response;
+  try {
+    response = await fetch(API + path, {
+      ...options,
+      headers: { ...BASE_HEADERS, ...(options.headers || {}) },
+      signal: AbortSignal.timeout(25000)
     });
-
-    if (!response.ok) {
-      throw new Error(
-        `HTTP ${response.status} từ 123Pan.`
-      );
-    }
-
-    if (
-      data.code !== undefined &&
-      Number(data.code) !== 0
-    ) {
-      if (Number(data.code) === 5112) {
-        throw new Error(
-          "Lỗi 5112: Người chia sẻ không đủ lưu lượng chia sẻ."
-        );
-      }
-
-      throw new Error(
-        `123Pan (${data.code}): ${
-          data.message ||
-          data.msg ||
-          "Yêu cầu bị từ chối."
-        }`
-      );
-    }
-
-    return data;
+  } catch (error) {
+    const info = networkInfo(error);
+    throw new Error("Không kết nối được máy chủ 123Pan: " + info.code + " — " + info.message);
   }
 
-  const info = getNetworkError(lastError);
+  const contentType = response.headers.get("content-type") || "";
+  const body = await response.text();
+  let data;
+  try { data = JSON.parse(body.replace(/^\uFEFF/, "")); }
+  catch {
+    console.error("123PAN NON-JSON", {
+      path, status: response.status, contentType,
+      preview: safePreview(body, link)
+    });
+    if (response.status === 404) {
+      throw new Error("API danh sách 123Pan trả HTTP 404 (HTML). Endpoint có thể đã đổi hoặc link không còn được phục vụ; chưa thể lấy danh sách bằng API hiện tại.");
+    }
+    throw new Error("123Pan trả dữ liệu không phải JSON (HTTP " + response.status + ", " + (contentType || "không rõ kiểu dữ liệu") + ").");
+  }
 
-  throw new Error(
-    `Không thể kết nối 123Pan: ${info.code}`
-  );
+  console.log("123PAN RESPONSE", { path, status: response.status, code: data && data.code });
+  if (!response.ok) throw new Error("Máy chủ 123Pan trả HTTP " + response.status + ".");
+  if (data && data.code !== undefined && Number(data.code) !== 0) {
+    if (Number(data.code) === 5112) throw new Error("123Pan báo lỗi 5112: người chia sẻ không đủ lưu lượng chia sẻ.");
+    throw new Error("123Pan (" + data.code + "): " + (data.message || data.msg || "Yêu cầu bị từ chối."));
+  }
+  return data;
 }
 
 function getInfoList(data) {
-  return (
-    data?.data?.InfoList ||
-    data?.data?.infoList ||
-    data?.InfoList ||
-    []
-  );
+  const list = data && (data.data && (data.data.InfoList || data.data.infoList) || data.InfoList);
+  return Array.isArray(list) ? list : [];
 }
 
-function normalizeFile(file) {
+function normalize123PanFile(file) {
   return {
-    name:
-      file.FileName ||
-      file.FileNameNew ||
-      file.filename ||
-      file.name ||
-      "Tệp không tên",
-
+    name: file.FileName || file.FileNameNew || file.filename || file.name || "Tệp không tên",
     size: Number(file.Size ?? file.size ?? 0),
-
-    fileId:
-      file.FileId ??
-      file.FileID ??
-      file.fileId ??
-      file.fileID ??
-      null,
-
-    etag:
-      file.Etag ??
-      file.ETag ??
-      file.etag ??
-      "",
-
-    s3KeyFlag:
-      file.S3KeyFlag ??
-      file.S3keyFlag ??
-      file.s3KeyFlag ??
-      "",
-
+    fileId: file.FileId ?? file.FileID ?? file.fileId ?? file.fileID ?? null,
+    etag: file.Etag ?? file.ETag ?? file.etag ?? "",
+    s3KeyFlag: file.S3KeyFlag ?? file.S3keyFlag ?? file.s3KeyFlag ?? "",
     type: file.Type ?? file.type ?? 0,
-
-    downloadUrl:
-      file.DownloadUrl ||
-      file.DownloadURL ||
-      file.downloadUrl ||
-      ""
+    downloadUrl: file.DownloadUrl || file.DownloadURL || file.downloadUrl || ""
   };
 }
 
-async function getShareFiles(link) {
+async function list123Pan(link) {
   const params = new URLSearchParams({
-    limit: "100",
-    next: "1",
-    orderBy: "share_id",
-    orderDirection: "desc",
-    shareKey: link.shareKey,
-    SharePwd: link.password,
-    ParentFileId: "0",
-    Page: "1"
+    limit: "100", next: "1", orderBy: "share_id", orderDirection: "desc",
+    shareKey: link.shareKey, SharePwd: link.password,
+    ParentFileId: "0", Page: "1", operateType: "1"
   });
-
-  const data = await requestAPI(
-    `/share/get?${params.toString()}`,
-    {},
-    link
-  );
-
-  const rawFiles = getInfoList(data);
-
-  console.log("123PAN FILE COUNT:", rawFiles.length);
-
-  console.log(
-    "123PAN FILE FIELDS:",
-    rawFiles.map(file => Object.keys(file))
-  );
-
-  console.log(
-    "123PAN FILE DATA:",
-    JSON.stringify(
-      rawFiles.map(file => ({
-        name:
-          file.FileName ||
-          file.FileNameNew ||
-          file.name,
-        fileId:
-          file.FileId ||
-          file.FileID ||
-          file.fileId,
-        size: file.Size || file.size,
-        hasEtag: Boolean(
-          file.Etag ||
-          file.ETag ||
-          file.etag
-        ),
-        hasS3KeyFlag: Boolean(
-          file.S3KeyFlag ||
-          file.S3keyFlag
-        ),
-        type: file.Type || file.type
-      })),
-      null,
-      2
-    )
-  );
-
-  return rawFiles.map(normalizeFile);
+  const data = await request123Pan("/share/get?" + params.toString(), {}, link);
+  const files = getInfoList(data).map(normalize123PanFile);
+  console.log("123PAN FILE COUNT", files.length);
+  return files;
 }
 
-app.get("/health", (req, res) => {
+app.get("/health", (_req, res) => res.json({
+  status: "ok", service: "MultiCloud Web Helper", version: "2.0.0",
+  timestamp: new Date().toISOString()
+}));
+
+app.get("/api/providers", (_req, res) => {
   res.json({
-    status: "ok",
-    service: "123Pan Web Helper"
+    success: true,
+    providers: [
+      ...PROVIDERS.map(({ id, name, mode, note }) => ({ id, name, mode, note })),
+      ...DETECT_ONLY.map(item => ({ id: item[0], name: item[1], mode: "detected-only", note: "Nhận diện link; chưa hỗ trợ tải tự động." }))
+    ]
   });
+});
+
+app.post("/api/inspect", (req, res) => {
+  try {
+    const url = parseUrl(req.body && req.body.url);
+    const provider = detectProvider(url);
+    const result = { id: provider.id, name: provider.name, mode: provider.mode, note: provider.note };
+    if (provider.id === "123pan") {
+      const parsed = parse123Pan(url);
+      result.hasPassword = Boolean(parsed.password);
+      result.shareKeyFound = Boolean(parsed.shareKey);
+      result.canList = true;
+      result.canResolve = true;
+    } else if (["gdrive", "dropbox", "onedrive", "box", "direct"].includes(provider.id)) {
+      try {
+        const resolved = resolvePublicDownload(url, provider);
+        result.canResolve = true;
+        result.method = resolved.method;
+        result.downloadUrl = resolved.downloadUrl;
+      } catch (error) {
+        result.canResolve = false;
+        result.note = error.message;
+      }
+    } else {
+      result.canResolve = false;
+    }
+    res.json({ success: true, provider: result });
+  } catch (error) {
+    jsonError(res, 400, error.message);
+  }
 });
 
 app.post("/api/list", async (req, res) => {
   try {
-    const link = parseShareLink(req.body?.url);
-    const files = await getShareFiles(link);
-
-    if (!files.length) {
-      return res.status(404).json({
-        success: false,
-        error: "Không tìm thấy tệp trong link chia sẻ."
-      });
+    const url = parseUrl(req.body && req.body.url);
+    const provider = detectProvider(url);
+    if (provider.id !== "123pan") {
+      return jsonError(res, 400, "Chức năng liệt kê tệp chưa hỗ trợ " + provider.name + ". Hiện chỉ có bộ đọc danh sách thử nghiệm cho 123Pan.");
     }
-
-    return res.json({
-      success: true,
-      count: files.length,
-      files
-    });
+    const link = parse123Pan(url);
+    const files = await list123Pan(link);
+    if (!files.length) return jsonError(res, 404, "Không tìm thấy tệp trong link chia sẻ hoặc 123Pan không trả danh sách.");
+    res.json({ success: true, provider: "123Pan", count: files.length, files });
   } catch (error) {
-    console.error("LIST ERROR:", error.message);
-
-    return res.status(400).json({
-      success: false,
-      error: error.message
-    });
+    console.error("LIST ERROR", error.message);
+    jsonError(res, 502, error.message);
   }
 });
 
 app.post("/api/download", async (req, res) => {
   try {
-    const link = parseShareLink(req.body?.url);
-    const file = req.body?.file || {};
+    const url = parseUrl(req.body && req.body.url);
+    const provider = detectProvider(url);
 
+    if (provider.id !== "123pan") {
+      const resolved = resolvePublicDownload(url, provider);
+      return res.json({ success: true, provider: provider.name, method: resolved.method, downloadUrl: resolved.downloadUrl });
+    }
+
+    const link = parse123Pan(url);
+    const file = req.body && req.body.file || {};
     if (file.downloadUrl) {
-      return res.json({
-        success: true,
-        downloadUrl: file.downloadUrl
-      });
+      const candidate = parseUrl(file.downloadUrl);
+      return res.json({ success: true, provider: "123Pan", downloadUrl: candidate.toString() });
     }
-
-    if (!file.fileId) {
-      throw new Error(
-        "Thiếu FileID. Hãy tải lại danh sách tệp."
-      );
-    }
-
-    if (!file.etag) {
-      throw new Error(
-        "123Pan không cung cấp Etag cho tệp. Chưa thể tạo yêu cầu tải hợp lệ."
-      );
-    }
+    if (!file.fileId) throw new Error("Thiếu FileID. Hãy phân tích lại link và chọn tệp.");
+    if (!file.etag) throw new Error("123Pan không cung cấp Etag cho mục này. Chưa thể tạo yêu cầu tải hợp lệ.");
 
     const body = new URLSearchParams({
-      Etag: String(file.etag),
-      FileID: String(file.fileId),
+      Etag: String(file.etag), FileID: String(file.fileId),
       S3keyFlag: String(file.s3KeyFlag || ""),
-      ShareKey: link.shareKey,
-      Size: String(file.size || 0)
+      ShareKey: link.shareKey, Size: String(file.size || 0)
     });
-
-    const data = await requestAPI(
-      "/share/download/info",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type":
-            "application/x-www-form-urlencoded"
-        },
-        body: body.toString()
-      },
-      link
-    );
-
-    const downloadUrl =
-      data?.data?.DownloadURL ||
-      data?.data?.DownloadUrl ||
-      data?.data?.downloadUrl ||
-      "";
-
-    if (!downloadUrl) {
-      throw new Error(
-        "123Pan không cấp URL tải trực tiếp."
-      );
-    }
-
-    return res.json({
-      success: true,
-      downloadUrl
-    });
+    const data = await request123Pan("/share/download/info", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString()
+    }, link);
+    const downloadUrl = data && data.data && (data.data.DownloadURL || data.data.DownloadUrl || data.data.downloadUrl) || "";
+    if (!downloadUrl) throw new Error("123Pan không cấp URL tải trực tiếp cho tệp này.");
+    const safeDownloadUrl = parseUrl(downloadUrl).toString();
+    res.json({ success: true, provider: "123Pan", downloadUrl: safeDownloadUrl });
   } catch (error) {
-    console.error("DOWNLOAD ERROR:", error.message);
-
-    return res.status(400).json({
-      success: false,
-      error: error.message
-    });
+    console.error("DOWNLOAD ERROR", error.message);
+    jsonError(res, 502, error.message);
   }
 });
 
-app.use("/api", (req, res) => {
-  res.status(404).json({
-    success: false,
-    error: "API không tồn tại."
-  });
-});
-
-app.use(express.static("public"));
+app.use("/api", (_req, res) => jsonError(res, 404, "API không tồn tại."));
+app.use(express.static("public", { extensions: ["html"] }));
+app.use((_req, res) => res.status(404).send("Không tìm thấy trang."));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `123Pan Web Helper running on port ${PORT}`
-  );
+  console.log("MultiCloud Web Helper v2.0.0 running on port " + PORT);
 });
