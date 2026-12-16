@@ -32,6 +32,9 @@ jobs:
           for attempt in $(seq 1 20); do
             if curl --fail --silent http://127.0.0.1:10000/health; then
               echo
+              curl --fail --silent http://127.0.0.1:10000/api/ai/status | grep -q '"configured":false'
+              AI_STATUS=$(curl --silent --output /tmp/ai-disabled.json --write-out '%{http_code}' -X POST http://127.0.0.1:10000/api/ai/diagnose -H 'Content-Type: application/json' -d '{"provider":"123pan","providerCode":5112,"error":"test"}')
+              test "$AI_STATUS" = "503"
               exit 0
             fi
             sleep 1
