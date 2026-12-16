@@ -285,6 +285,117 @@ async function collect123PanFiles(link, parentFileId = "0", prefix = "", depth =
   return state;
 }
 
+
+const aiRequestWindow = new Map();
+
+function getFreeLLMConfig() {
+  const baseUrl = String(process.env.FREELLMAPI_BASE_URL || "").trim();
+  const apiKey = String(process.env.FREELLMAPI_API_KEY || "").trim();
+  const model = String(process.env.FREELLMAPI_MODEL || "auto:fast").trim() || "auto:fast";
+  if (!baseUrl || !apiKey) return null;
+  const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(base.hostname)) {
+    throw new Error("FREELLMAPI_BASE_URL phải dùng HTTPS.");
+  }
+  if (base.username || base.password || base.search || base.hash) {
+    throw new Error("FREELLMAPI_BASE_URL không được chứa thông tin đăng nhập, query hoặc fragment.");
+  }
+  const basePath = base.pathname.replace(/\\/+$/, "");
+  const apiPath = basePath.endsWith("/v1") ? basePath + "/chat/completions" : basePath + "/v1/chat/completions";
+  return { endpoint: base.origin + apiPath, apiKey, model };
+}
+
+function cleanAIInput(value, maxLength = 700) {
+  return String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").slice(0, maxLength);
+}
+
+app.get("/api/ai/status", (_req, res) => {
+  try {
+    res.json({ success: true, configured: Boolean(getFreeLLMConfig()), model: process.env.FREELLMAPI_MODEL || "auto:fast" });
+  } catch {
+    res.json({ success: true, configured: false, model: "auto:fast", configurationError: true });
+  }
+});
+
+app.post("/api/ai/diagnose", async (req, res) => {
+  let config;
+  try { config = getFreeLLMConfig(); }
+  catch (error) { return jsonError(res, 503, error.message); }
+  if (!config) return jsonError(res, 503, "AI chưa được cấu hình. Hãy thêm FREELLMAPI_BASE_URL và FREELLMAPI_API_KEY trong Environment của Render.");
+
+  const now = Date.now();
+  const clientKey = String(req.ip || req.socket.remoteAddress || "unknown");
+  const previous = aiRequestWindow.get(clientKey) || 0;
+  if (now - previous < 6000) return jsonError(res, 429, "Vui lòng đợi vài giây trước khi yêu cầu AI phân tích tiếp.");
+  aiRequestWindow.set(clientKey, now);
+  if (aiRequestWindow.size > 5000) aiRequestWindow.clear();
+
+  const provider = cleanAIInput(req.body && req.body.provider || "unknown", 40);
+  const providerCode = Number(req.body && req.body.providerCode) || 0;
+  const errorText = cleanAIInput(req.body && req.body.error || "Không có thông tin lỗi.", 900);
+  const context = cleanAIInput(req.body && req.body.context || "", 500);
+  const systemPrompt = [
+    "Bạn là trợ lý chẩn đoán kỹ thuật cho MultiCloud Downloader.",
+    "Trả lời bằng tiếng Việt, ngắn gọn, chính xác, có các bước xử lý thực tế.",
+    "Chỉ phân tích lỗi và dữ liệu kỹ thuật được cung cấp; không bịa trạng thái máy chủ hoặc khả năng tải.",
+    "Mã 123Pan 5112 là giới hạn lưu lượng chia sẻ do nhà cung cấp áp dụng. Không thể sửa bằng AI, đổi tài khoản người tải, retry liên tục, đổi User-Agent hay tạo ZIP.",
+    "Không đề xuất vượt CAPTCHA, đăng nhập trái phép, lấy cookie/token, né quota hoặc truy cập nội dung không được cấp quyền.",
+    "Nếu là 5112, giải thích chủ link cần khôi phục hạn mức hoặc tạo link chia sẻ hợp lệ khác. Nếu là lỗi tạm thời, đề xuất thử lại có giới hạn.",
+    "Phân biệt rõ điều đã biết và điều chưa thể xác minh. Không yêu cầu mật khẩu tài khoản, OTP hoặc cookie."
+  ].join(" ");
+  const userPrompt = [
+    "Nhà cung cấp: " + provider,
+    "Mã lỗi nhà cung cấp: " + (providerCode || "không có"),
+    "Thông báo lỗi: " + errorText,
+    context ? "Bối cảnh bổ sung: " + context : "",
+    "Hãy nêu nguyên nhân có khả năng nhất, điều người dùng có thể làm hợp lệ, và liệu AI có thể khắc phục trực tiếp hay không."
+  ].filter(Boolean).join("\\n");
+
+  try {
+    const response = await fetch(config.endpoint, {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + config.apiKey,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        temperature: 0.2,
+        max_tokens: 500,
+        stream: false
+      }),
+      signal: AbortSignal.timeout(25000)
+    });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); }
+    catch { throw new Error("FreeLLMAPI trả dữ liệu không phải JSON (HTTP " + response.status + ")."); }
+    if (!response.ok) {
+      const message = data && data.error && (data.error.message || data.error) || data.message || ("HTTP " + response.status);
+      throw new Error("FreeLLMAPI từ chối yêu cầu: " + cleanAIInput(message, 300));
+    }
+    const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (typeof answer !== "string" || !answer.trim()) throw new Error("FreeLLMAPI không trả nội dung phân tích.");
+    res.json({
+      success: true,
+      answer: answer.trim().slice(0, 5000),
+      model: config.model,
+      routedVia: cleanAIInput(response.headers.get("x-routed-via") || "", 120)
+    });
+  } catch (error) {
+    const message = error && error.name === "TimeoutError"
+      ? "FreeLLMAPI phản hồi quá thời gian chờ."
+      : cleanAIInput(error && error.message || "Không thể kết nối FreeLLMAPI.", 500);
+    console.error("AI DIAGNOSE ERROR", message);
+    jsonError(res, 502, message);
+  }
+});
+
 app.get("/health", (_req, res) => res.json({
   status: "ok", service: "MultiCloud Web Helper", version: "2.0.0",
   timestamp: new Date().toISOString()
