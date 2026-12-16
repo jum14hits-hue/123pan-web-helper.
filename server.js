@@ -300,13 +300,13 @@ function getFreeLLMConfig() {
   if (base.username || base.password || base.search || base.hash) {
     throw new Error("FREELLMAPI_BASE_URL không được chứa thông tin đăng nhập, query hoặc fragment.");
   }
-  const basePath = base.pathname.replace(/\\/+$/, "");
+  const basePath = base.pathname.replace(/\/+$/, "");
   const apiPath = basePath.endsWith("/v1") ? basePath + "/chat/completions" : basePath + "/v1/chat/completions";
   return { endpoint: base.origin + apiPath, apiKey, model };
 }
 
 function cleanAIInput(value, maxLength = 700) {
-  return String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").slice(0, maxLength);
+  return String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, maxLength);
 }
 
 app.get("/api/ai/status", (_req, res) => {
@@ -349,7 +349,7 @@ app.post("/api/ai/diagnose", async (req, res) => {
     "Thông báo lỗi: " + errorText,
     context ? "Bối cảnh bổ sung: " + context : "",
     "Hãy nêu nguyên nhân có khả năng nhất, điều người dùng có thể làm hợp lệ, và liệu AI có thể khắc phục trực tiếp hay không."
-  ].filter(Boolean).join("\\n");
+  ].filter(Boolean).join("\n");
 
   try {
     const response = await fetch(config.endpoint, {
