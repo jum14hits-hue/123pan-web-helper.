@@ -73,7 +73,8 @@ footer{text-align:center;color:#71829c;font-size:11px;margin-top:16px}
 </main>
 <script>
 const form=document.querySelector("#form"),input=document.querySelector("#share"),statusBox=document.querySelector("#status"),resultBox=document.querySelector("#result"),filesBox=document.querySelector("#files"),submit=document.querySelector("#submit");
-const aiBox=document.querySelector("#ai-box"),aiButton=document.querySelector("#ai-btn"),aiAnswer=document.querySelector("#ai-answer"),aiMeta=document.querySelector("#ai-meta");let aiConfigured=false,lastError=null,currentProviderId="unknown";\nconst folderTrail=[];let selectableItems=[],selectedIds=new Set(),selectionToolbar=null,activeParentFileId="0",currentUrl="";
+const aiBox=document.querySelector("#ai-box"),aiButton=document.querySelector("#ai-btn"),aiAnswer=document.querySelector("#ai-answer"),aiMeta=document.querySelector("#ai-meta");let aiConfigured=false,lastError=null,currentProviderId="unknown";
+const folderTrail=[];let selectableItems=[],selectedIds=new Set(),selectionToolbar=null,activeParentFileId="0",currentUrl="";
 function setStatus(message,kind=""){statusBox.textContent=message;statusBox.className=kind}
 function displayError(error){lastError={message:error?.message||"Đã xảy ra lỗi không xác định.",providerCode:Number(error?.providerCode)||0};aiAnswer.textContent="";aiMeta.textContent="";aiBox.hidden=!aiConfigured;if(Number(error?.providerCode)===5112){setStatus("123PAN 5112 · Đây là giới hạn lưu lượng do 123Pan áp dụng cho link chia sẻ. AI chỉ có thể giải thích và hướng dẫn xử lý hợp lệ, không thể mở khóa quota.","error");return}setStatus(lastError.message,"error")}
 function formatSize(value){let n=Number(value||0);if(!Number.isFinite(n)||n<0)return"Không rõ";if(n===0)return"0 B";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?2:0)+" "+u[i]}
