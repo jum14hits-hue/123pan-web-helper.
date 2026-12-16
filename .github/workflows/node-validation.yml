@@ -20,6 +20,10 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check server syntax
         run: node --check server.js
+      - name: Check browser script syntax
+        run: |
+          node -e "const fs=require('fs');const html=fs.readFileSync('public/index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw new Error('No inline script found');fs.writeFileSync('/tmp/public-inline.js',scripts.map(x=>x[1]).join('\\n'));"
+          node --check /tmp/public-inline.js
       - name: Smoke test health endpoint
         run: |
           node server.js > /tmp/multicloud.log 2>&1 &
