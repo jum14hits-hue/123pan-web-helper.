@@ -56,3 +56,19 @@ npm start
 ``
 
 Then open `http://localhost:10000`.
+
+
+## Optional AI diagnostics (FreeLLMAPI)
+
+The app can use a self-hosted FreeLLMAPI OpenAI-compatible endpoint to explain provider errors. It is diagnostic only: it cannot override provider permissions, quotas, CAPTCHA or share limits such as 123Pan error 5112.
+
+Set these environment variables in the Render service (Environment):
+
+- `FREELLMAPI_BASE_URL`: the base URL of your running FreeLLMAPI server, for example `https://your-freellmapi-service.onrender.com` (the app adds `/v1/chat/completions`).
+- `FREELLMAPI_API_KEY`: your FreeLLMAPI unified API key. Keep it in Render Environment only; never commit it to GitHub or put it in browser code.
+- `FREELLMAPI_MODEL`: optional model/router name; defaults to `auto:fast`.
+
+The UI shows the AI diagnosis control only when both URL and key are configured. Only the provider name, error code, and short error message are sent to the AI service; share URLs, share passwords, cookies and account credentials are not sent.
+
+- `GET /api/ai/status` — reports whether AI is configured (never returns the key).
+- `POST /api/ai/diagnose` — returns a Vietnamese diagnosis for a provider error.
