@@ -63,6 +63,8 @@ footer{text-align:center;color:#71829c;font-size:11px;margin-top:16px}
 <form id="form">
 <label for="share">Link chia sẻ (123Pan / Tianyi Cloud)</label>
 <div class="input-wrap"><input id="share" type="url" inputmode="url" autocomplete="url" required placeholder="https://www.123pan.com/s/... hoặc https://cloud.189.cn/t/..."><button id="submit" type="submit">Phân tích link</button></div>
+<label for="access-code" style="margin-top:12px">Mã truy cập / mật khẩu chia sẻ (nếu có)</label>
+<input id="access-code" type="text" inputmode="text" autocomplete="off" maxlength="32" placeholder="Mã do người chia sẻ cung cấp; không nhập mật khẩu tài khoản">
 </form>
 <div id="status" role="status" aria-live="polite">Sẵn sàng. Chưa có link nào được phân tích.</div>\n<div id="ai-box" class="ai-box" hidden><div class="ai-head"><span class="ai-title">✦ AI chẩn đoán lỗi · FreeLLMAPI</span><button id="ai-btn" type="button" class="small secondary">Phân tích lỗi</button></div><div id="ai-answer" class="ai-answer" aria-live="polite"></div><div id="ai-meta" class="ai-meta"></div></div>
 <div id="result"></div>
@@ -72,7 +74,7 @@ footer{text-align:center;color:#71829c;font-size:11px;margin-top:16px}
 <footer>MultiCloud Downloader · 123Pan first</footer>
 </main>
 <script>
-const form=document.querySelector("#form"),input=document.querySelector("#share"),statusBox=document.querySelector("#status"),resultBox=document.querySelector("#result"),filesBox=document.querySelector("#files"),submit=document.querySelector("#submit");
+const form=document.querySelector("#form"),input=document.querySelector("#share"),accessCodeInput=document.querySelector("#access-code"),statusBox=document.querySelector("#status"),resultBox=document.querySelector("#result"),filesBox=document.querySelector("#files"),submit=document.querySelector("#submit");
 const aiBox=document.querySelector("#ai-box"),aiButton=document.querySelector("#ai-btn"),aiAnswer=document.querySelector("#ai-answer"),aiMeta=document.querySelector("#ai-meta");let aiConfigured=false,lastError=null,currentProviderId="unknown";
 const folderTrail=[];let selectableItems=[],selectedIds=new Set(),selectionToolbar=null,activeParentFileId="0",currentUrl="";
 function setStatus(message,kind=""){statusBox.textContent=message;statusBox.className=kind}
@@ -97,7 +99,7 @@ async function runAIDiagnosis(){if(!lastError||!aiConfigured)return;aiButton.dis
 aiButton.addEventListener("click",runAIDiagnosis);
 fetch("/api/ai/status").then(readJSON).then(data=>{aiConfigured=Boolean(data.configured);aiBox.hidden=true;if(!aiConfigured)aiMeta.textContent="Chưa cấu hình FreeLLMAPI trên Render."}).catch(()=>{aiConfigured=false});
 
-form.addEventListener("submit",async e=>{e.preventDefault();currentUrl=input.value.trim();if(!currentUrl)return;submit.disabled=true;filesBox.replaceChildren();resultBox.replaceChildren();setStatus("Đang nhận diện nhà cung cấp…");try{const response=await fetch("/api/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:currentUrl})});const data=await readJSON(response);showProvider(data.provider);if(["123pan","tianyi"].includes(data.provider.id))await analyze123Pan(currentUrl);else setStatus(data.provider.note||"Nhà cung cấp này chưa có bộ xử lý tải tự động.","warn")}catch(e){displayError(e)}finally{submit.disabled=false}});
+form.addEventListener("submit",async e=>{e.preventDefault();currentUrl=input.value.trim();if(!currentUrl)return;const accessCode=accessCodeInput.value.trim();if(accessCode){try{const shareUrl=new URL(currentUrl);shareUrl.searchParams.set("pwd",accessCode);currentUrl=shareUrl.toString()}catch{displayError(new Error("Link chia sẻ không hợp lệ."));return}}submit.disabled=true;filesBox.replaceChildren();resultBox.replaceChildren();setStatus("Đang nhận diện nhà cung cấp…");try{const response=await fetch("/api/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:currentUrl})});const data=await readJSON(response);showProvider(data.provider);if(["123pan","tianyi"].includes(data.provider.id))await analyze123Pan(currentUrl);else setStatus(data.provider.note||"Nhà cung cấp này chưa có bộ xử lý tải tự động.","warn")}catch(e){displayError(e)}finally{submit.disabled=false}});
 </script>
 </body>
 </html>
