@@ -38,6 +38,9 @@ jobs:
               SHARE_STATUS=$(curl --silent --output /tmp/tianyi-share.json --write-out '%{http_code}' -X POST http://127.0.0.1:10000/api/inspect -H 'Content-Type: application/json' -d '{"url":"https://cloud.189.cn/t/TestShareCode123"}')
               test "$SHARE_STATUS" = "200"
               grep -q '"id":"tianyi"' /tmp/tianyi-share.json
+              H5_SHARE_STATUS=$(curl --silent --output /tmp/tianyi-h5-share.json --write-out '%{http_code}' -X POST http://127.0.0.1:10000/api/inspect -H 'Content-Type: application/json' -d '{"url":"https://h5.cloud.189.cn/share.html#/t/NvUZ3uAVNZ7n"}')
+              test "$H5_SHARE_STATUS" = "200"
+              grep -q '"shareCodeFound":true' /tmp/tianyi-h5-share.json
               AUTH_STATUS=$(curl --silent --output /tmp/tianyi-auth.json --write-out '%{http_code}' -X POST http://127.0.0.1:10000/api/inspect -H 'Content-Type: application/json' -d '{"url":"https://open.e.189.cn/api/logbox/separate/wap/index.html?appId=cloud"}')
               test "$AUTH_STATUS" = "400"
               exit 0
