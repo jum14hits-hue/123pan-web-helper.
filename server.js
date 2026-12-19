@@ -96,7 +96,7 @@ function parseTianyiShare(url) {
   if (url.hostname.toLowerCase() !== "cloud.189.cn") {
     throw new Error("Đây là đường dẫn đăng nhập/xác thực Tianyi, không phải link chia sẻ. Hãy dùng link dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ.");
   }
-  const code = url.searchParams.get("code") || (url.pathname.match(/\\/t\\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+  const code = url.searchParams.get("code") || (url.pathname.match(/\/t\/([A-Za-z0-9_-]+)/) || [])[1] || "";
   if (!code) throw new Error("Không tìm thấy mã chia sẻ Tianyi. Link cần có dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ hoặc /web/share?code=...");
   return {
     shareCode: code,
@@ -123,7 +123,7 @@ async function requestTianyi(path, params, referer) {
   }
   const raw = await response.text();
   let data;
-  try { data = JSON.parse(raw.replace(/^\\uFEFF/, "")); }
+  try { data = JSON.parse(raw.replace(/^\uFEFF/, "")); }
   catch { throw new Error("Tianyi Cloud trả dữ liệu không phải JSON (HTTP " + response.status + "). Link có thể hết hạn hoặc API đã thay đổi."); }
   if (!response.ok) throw new Error("Tianyi Cloud trả HTTP " + response.status + ".");
   const code = Number(data && (data.res_code ?? data.resCode ?? data.code));
