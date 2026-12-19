@@ -93,11 +93,14 @@ function parse123Pan(url) {
 
 
 function parseTianyiShare(url) {
-  if (url.hostname.toLowerCase() !== "cloud.189.cn") {
-    throw new Error("Đây là đường dẫn đăng nhập/xác thực Tianyi, không phải link chia sẻ. Hãy dùng link dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ.");
+  const host = url.hostname.toLowerCase();
+  if (host !== "cloud.189.cn" && host !== "h5.cloud.189.cn") {
+    throw new Error("Đây là đường dẫn đăng nhập/xác thực Tianyi, không phải link chia sẻ. Hãy dùng link dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ hoặc https://h5.cloud.189.cn/share.html#/t/MÃ_CHIA_SẺ.");
   }
-  const code = url.searchParams.get("code") || (url.pathname.match(/\/t\/([A-Za-z0-9_-]+)/) || [])[1] || "";
-  if (!code) throw new Error("Không tìm thấy mã chia sẻ Tianyi. Link cần có dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ hoặc /web/share?code=...");
+  const hashRoute = url.hash.match(/^#\\/t\\/([A-Za-z0-9_-]+)/);
+  const pathRoute = url.pathname.match(/\\/t\\/([A-Za-z0-9_-]+)/);
+  const code = url.searchParams.get("code") || (hashRoute && hashRoute[1]) || (pathRoute && pathRoute[1]) || "";
+  if (!code) throw new Error("Không tìm thấy mã chia sẻ Tianyi. Hỗ trợ /t/MÃ_CHIA_SẺ, /web/share?code=... và h5.cloud.189.cn/share.html#/t/MÃ_CHIA_SẺ.");
   return {
     shareCode: code,
     accessCode: url.searchParams.get("pwd") || url.searchParams.get("accessCode") || url.searchParams.get("passcode") || "",
