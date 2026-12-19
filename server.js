@@ -31,7 +31,7 @@ const DETECT_ONLY = [
   ["baidu", "Baidu Netdisk", ["pan.baidu.com"]],
   ["lanzou", "Lanzou", ["lanzou.com", "lanzoui.com", "lanzoux.com", "lanzn.com"]],
   ["uc", "UC Drive", ["drive.uc.cn"]],
-  ["tianyi", "Tianyi Cloud", ["cloud.189.cn"]],
+  ["tianyi", "Tianyi Cloud", ["cloud.189.cn", "open.e.189.cn"]],
   ["weiyun", "Weiyun", ["weiyun.com"]],
   ["pikpak", "PikPak", ["mypikpak.com", "pikpak.com"]],
   ["115", "115 Cloud", ["115.com", "115cdn.com"]],
@@ -89,6 +89,152 @@ function parse123Pan(url) {
       ? url.origin + "/123pan/" + shareKey
       : "https://www.123pan.com/s/" + shareKey
   };
+}
+
+
+function parseTianyiShare(url) {
+  if (url.hostname.toLowerCase() !== "cloud.189.cn") {
+    throw new Error("Đây là đường dẫn đăng nhập/xác thực Tianyi, không phải link chia sẻ. Hãy dùng link dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ.");
+  }
+  const code = url.searchParams.get("code") || (url.pathname.match(/\\/t\\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+  if (!code) throw new Error("Không tìm thấy mã chia sẻ Tianyi. Link cần có dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ hoặc /web/share?code=...");
+  return {
+    shareCode: code,
+    accessCode: url.searchParams.get("pwd") || url.searchParams.get("accessCode") || url.searchParams.get("passcode") || "",
+    referer: "https://cloud.189.cn/t/" + encodeURIComponent(code)
+  };
+}
+
+async function requestTianyi(path, params, referer) {
+  const endpoint = new URL("https://cloud.189.cn" + path);
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && value !== "") endpoint.searchParams.set(key, String(value));
+  }
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      headers: { ...BASE_HEADERS, "Referer": referer || "https://cloud.189.cn/" },
+      signal: AbortSignal.timeout(20000),
+      redirect: "follow"
+    });
+  } catch (error) {
+    const info = networkInfo(error);
+    throw new Error("Không kết nối được Tianyi Cloud: " + info.code + " — " + info.message);
+  }
+  const raw = await response.text();
+  let data;
+  try { data = JSON.parse(raw.replace(/^\\uFEFF/, "")); }
+  catch { throw new Error("Tianyi Cloud trả dữ liệu không phải JSON (HTTP " + response.status + "). Link có thể hết hạn hoặc API đã thay đổi."); }
+  if (!response.ok) throw new Error("Tianyi Cloud trả HTTP " + response.status + ".");
+  const code = Number(data && (data.res_code ?? data.resCode ?? data.code));
+  if (Number.isFinite(code) && code !== 0) {
+    const message = data.res_message || data.resMessage || data.message || data.msg || "Yêu cầu bị từ chối.";
+    const error = new Error("Tianyi Cloud (" + code + "): " + message);
+    error.providerCode = code;
+    throw error;
+  }
+  return data;
+}
+
+async function getTianyiShareInfo(link) {
+  const raw = await requestTianyi("/api/open/share/getShareInfoByCode.action", {
+    shareCode: link.shareCode,
+    noCache: Date.now()
+  }, link.referer);
+  const info = raw && (raw.data || raw);
+  if (!info || !info.shareId) {
+    const message = raw && (raw.res_message || raw.message || raw.msg);
+    throw new Error(message || "Tianyi không trả mã shareId. Kiểm tra link chia sẻ và mã truy cập.");
+  }
+  return {
+    shareId: String(info.shareId),
+    rootFileId: info.fileId !== undefined ? String(info.fileId) : "0",
+    verifyCode: info.verifyCode || "",
+    info
+  };
+}
+
+function normalizeTianyiList(raw) {
+  const root = raw && (raw.fileListAO || raw.data && raw.data.fileListAO || raw.data || raw);
+  const folders = Array.isArray(root && root.folderList) ? root.folderList : [];
+  const files = Array.isArray(root && root.fileList) ? root.fileList : [];
+  return [
+    ...folders.map(item => ({
+      name: item.name || item.fileName || "Thư mục",
+      size: 0,
+      fileId: item.id ?? item.fileId ?? null,
+      type: 1,
+      downloadUrl: ""
+    })),
+    ...files.map(item => ({
+      name: item.name || item.fileName || "Tệp không tên",
+      size: Number(item.size ?? item.fileSize ?? 0),
+      fileId: item.id ?? item.fileId ?? null,
+      type: 0,
+      downloadUrl: item.downloadUrl || item.fileDownloadUrl || ""
+    }))
+  ];
+}
+
+async function listTianyiShare(link, parentFileId = "0") {
+  const share = await getTianyiShareInfo(link);
+  const parent = String(parentFileId || "0");
+  const output = [];
+  for (let pageNum = 1; pageNum <= 100; pageNum++) {
+    const params = {
+      shareId: share.shareId,
+      accessCode: link.accessCode,
+      verifyCode: share.verifyCode,
+      orderBy: "1",
+      order: "ASC",
+      pageNum,
+      pageSize: 60
+    };
+    if (parent !== "0" && parent !== share.rootFileId) params.fileId = parent;
+    const raw = await requestTianyi("/api/open/share/listShareDir.action", params, link.referer);
+    const normalized = normalizeTianyiList(raw);
+    output.push(...normalized);
+    const pageRoot = raw && (raw.fileListAO || raw.data && raw.data.fileListAO || raw.data || raw);
+    const count = Number(pageRoot && (pageRoot.count ?? pageRoot.fileListSize) || 0);
+    if (normalized.length < 60 || (count && output.length >= count)) break;
+  }
+  if (!output.length && !link.accessCode) {
+    throw new Error("Tianyi không trả danh sách. Nếu link có mã truy cập, hãy thêm ?pwd=MÃ vào cuối link chia sẻ.");
+  }
+  return output;
+}
+
+async function collectTianyiFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: [], visited: new Set() }) {
+  if (depth > 20) throw new Error("Thư mục Tianyi lồng quá sâu; đã dừng để tránh vòng lặp.");
+  const key = String(parentFileId);
+  if (state.visited.has(key)) return state;
+  state.visited.add(key);
+  const items = await listTianyiShare(link, key);
+  for (const item of items) {
+    if (!item.fileId) continue;
+    const name = safeArchiveName(item.name);
+    const path = prefix ? prefix + "/" + name : name;
+    if (Number(item.type) === 1) {
+      state.folders.push({ fileId: String(item.fileId), path });
+      await collectTianyiFiles(link, String(item.fileId), path, depth + 1, state);
+    } else {
+      state.files.push({ file: item, path });
+      if (state.files.length > 1000) throw new Error("Thư mục Tianyi có hơn 1.000 tệp; vượt giới hạn an toàn của ZIP.");
+    }
+  }
+  return state;
+}
+
+function getTianyiDownloadUrl(file) {
+  const raw = String(file && file.downloadUrl || "").trim();
+  if (!raw) throw new Error("Tianyi đã trả thông tin tệp nhưng không cấp URL tải công khai. Link này có thể yêu cầu đăng nhập hoặc API chia sẻ không cho tải trực tiếp.");
+  let url;
+  try { url = new URL(raw.startsWith("//") ? "https:" + raw : raw); }
+  catch { throw new Error("Tianyi trả URL tải không hợp lệ."); }
+  if (url.protocol !== "https:" || !hostMatches(url.hostname.toLowerCase(), "189.cn")) {
+    throw new Error("Tianyi trả URL tải ngoài domain được phép; đã chặn vì lý do an toàn.");
+  }
+  return url.toString();
 }
 
 function googleDriveFile(url) {
@@ -422,6 +568,13 @@ app.post("/api/inspect", (req, res) => {
       result.shareKeyFound = Boolean(parsed.shareKey);
       result.canList = true;
       result.canResolve = true;
+    } else if (provider.id === "tianyi") {
+      const parsed = parseTianyiShare(url);
+      result.hasPassword = Boolean(parsed.accessCode);
+      result.shareCodeFound = Boolean(parsed.shareCode);
+      result.canList = true;
+      result.canResolve = true;
+      result.note = "Đã nhận diện link chia sẻ Tianyi. Danh sách và URL tải phụ thuộc quyền chia sẻ công khai của 189 Cloud.";
     } else if (["gdrive", "dropbox", "onedrive", "box", "direct"].includes(provider.id)) {
       try {
         const resolved = resolvePublicDownload(url, provider);
@@ -445,14 +598,19 @@ app.post("/api/list", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
-    if (provider.id !== "123pan") {
-      return jsonError(res, 400, "Chức năng liệt kê tệp chưa hỗ trợ " + provider.name + ". Hiện chỉ có bộ đọc danh sách thử nghiệm cho 123Pan.");
-    }
-    const link = parse123Pan(url);
     const parentFileId = String(req.body && req.body.parentFileId || "0");
-    const files = await list123Pan(link, parentFileId);
-    if (!files.length) return jsonError(res, 404, "Thư mục này trống hoặc 123Pan không trả danh sách nội dung.");
-    res.json({ success: true, provider: "123Pan", parentFileId, count: files.length, files });
+    let files;
+    if (provider.id === "123pan") {
+      const link = parse123Pan(url);
+      files = await list123Pan(link, parentFileId);
+    } else if (provider.id === "tianyi") {
+      const link = parseTianyiShare(url);
+      files = await listTianyiShare(link, parentFileId);
+    } else {
+      return jsonError(res, 400, "Chức năng liệt kê tệp chưa hỗ trợ " + provider.name + ".");
+    }
+    if (!files.length) return jsonError(res, 404, "Thư mục này trống hoặc nhà cung cấp không trả danh sách nội dung.");
+    res.json({ success: true, provider: provider.name, parentFileId, count: files.length, files });
   } catch (error) {
     console.error("LIST ERROR", error.message);
     jsonError(res, 502, error.message, { providerCode: error.providerCode || null });
@@ -463,12 +621,16 @@ app.post("/api/download", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
+    const file = req.body && req.body.file || {};
+    if (provider.id === "tianyi") {
+      const downloadUrl = getTianyiDownloadUrl(file);
+      return res.json({ success: true, provider: "Tianyi Cloud", downloadUrl });
+    }
     if (provider.id !== "123pan") {
       const resolved = resolvePublicDownload(url, provider);
       return res.json({ success: true, provider: provider.name, method: resolved.method, downloadUrl: resolved.downloadUrl });
     }
     const link = parse123Pan(url);
-    const file = req.body && req.body.file || {};
     const downloadUrl = await get123PanDownloadUrl(link, file);
     res.json({ success: true, provider: "123Pan", downloadUrl });
   } catch (error) {
@@ -482,12 +644,15 @@ app.post("/api/archive", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
-    if (provider.id !== "123pan") return jsonError(res, 400, "Tạo ZIP hiện chỉ hỗ trợ link chia sẻ 123Pan.");
-    const link = parse123Pan(url);
+    if (!["123pan", "tianyi"].includes(provider.id)) return jsonError(res, 400, "Tạo ZIP hiện hỗ trợ link chia sẻ 123Pan và Tianyi.");
+    const isTianyi = provider.id === "tianyi";
+    const link = isTianyi ? parseTianyiShare(url) : parse123Pan(url);
     const parentFileId = String(req.body && req.body.parentFileId || "0");
-    if (!parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "ParentFileId không hợp lệ.");
+    if (!parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "Mã thư mục không hợp lệ.");
 
-    const collected = await collect123PanFiles(link, parentFileId);
+    const collected = isTianyi
+      ? await collectTianyiFiles(link, parentFileId)
+      : await collect123PanFiles(link, parentFileId);
     if (!collected.files.length) return jsonError(res, 404, "Không tìm thấy tệp trong thư mục này.");
 
     let selectedIds = [];
@@ -518,10 +683,12 @@ app.post("/api/archive", async (req, res) => {
 
     const prepared = [];
     for (const entry of collected.files) {
-      const downloadUrl = await get123PanDownloadUrl(link, entry.file);
+      const downloadUrl = isTianyi
+        ? getTianyiDownloadUrl(entry.file)
+        : await get123PanDownloadUrl(link, entry.file);
       prepared.push({ ...entry, downloadUrl });
     }
-    const archiveName = safeArchiveName(req.body && req.body.archiveName || "123Pan-Tep-Da-Chon") + ".zip";
+    const archiveName = safeArchiveName(req.body && req.body.archiveName || (isTianyi ? "Tianyi-Tep-Da-Chon" : "123Pan-Tep-Da-Chon")) + ".zip";
     res.status(200);
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encodeURIComponent(archiveName));
