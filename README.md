@@ -17,13 +17,13 @@ The existing `render.yaml` can be used as a Blueprint.
 
 | Provider | Current behavior | Important limits |
 | --- | --- | --- |
-| 123Pan | Experimental list API and download URL request | The upstream API may change or return HTML/404; password, quota, permissions and Etag requirements still apply. |
+| 123Pan | Experimental share listing, download URL request and ZIP | The upstream API may change or return HTML/404; share password, quota, permissions and Etag requirements still apply. |\n| Tianyi Cloud (天翼云盘) | Experimental public-share listing, direct URL when included by the share API, and ZIP | Uses public share endpoints only. A login/authentication URL is not a share link. Some shares may require an access code or may not expose a public download URL. |
 | Google Drive | Public single-file download URL | Does not list folders or bypass access/confirmation restrictions. |
 | Dropbox | Converts public share URL to download mode | Requires a valid public share. |
 | OneDrive | Uses the public share content endpoint | Requires a valid public share; tenant restrictions may block it. |
 | Box | Adds the public download parameter | Requires a valid public share. |
 | HTTPS direct URL | Opens the supplied HTTPS URL | The URL must itself be a valid downloadable resource. |
-| MEGA, Quark, Aliyun, Baidu, Lanzou, UC, Tianyi, Weiyun, PikPak, 115, Xunlei, MediaFire, pCloud, TeraBox, Yandex | Provider detection only | No automatic resolver is implemented yet. |
+| MEGA, Quark, Aliyun, Baidu, Lanzou, UC, Weiyun, PikPak, 115, Xunlei, MediaFire, pCloud, TeraBox, Yandex | Provider detection only | No automatic resolver is implemented yet. |
 
 ## API
 
@@ -72,3 +72,11 @@ The UI shows the AI diagnosis control only when both URL and key are configured.
 
 - `GET /api/ai/status` — reports whether AI is configured (never returns the key).
 - `POST /api/ai/diagnose` — returns a Vietnamese diagnosis for a provider error.
+
+
+### Tianyi Cloud public shares
+
+- Accepted share forms: `https://cloud.189.cn/t/<share-code>` and `https://cloud.189.cn/web/share?code=<share-code>`.
+- If the share requires an access code, add it as `?pwd=CODE` (or `&pwd=CODE`) to the share URL.
+- The `open.e.189.cn` login URL is not a share URL and its signed query parameters must not be committed or stored.
+- Listing and ZIP support depend on the public share API returning usable file metadata and public download URLs. The app does not collect account cookies, OTPs or passwords, and does not bypass access restrictions.
