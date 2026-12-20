@@ -31,7 +31,7 @@ const DETECT_ONLY = [
   ["baidu", "Baidu Netdisk", ["pan.baidu.com"]],
   ["lanzou", "Lanzou", ["lanzou.com", "lanzoui.com", "lanzoux.com", "lanzn.com"]],
   ["uc", "UC Drive", ["drive.uc.cn"]],
-  ["tianyi", "Tianyi Cloud", ["cloud.189.cn", "open.e.189.cn"]],
+  ["tianyi", "Tianyi Cloud", ["cloud.189.cn", "h5.cloud.189.cn", "open.e.189.cn"]],
   ["weiyun", "Weiyun", ["weiyun.com"]],
   ["pikpak", "PikPak", ["mypikpak.com", "pikpak.com"]],
   ["115", "115 Cloud", ["115.com", "115cdn.com"]],
@@ -94,13 +94,21 @@ function parse123Pan(url) {
 
 function parseTianyiShare(url) {
   const host = url.hostname.toLowerCase();
-  if (host !== "cloud.189.cn") {
-    throw new Error("Đây không phải link chia sẻ Tianyi hợp lệ. Hãy dùng link dạng https://cloud.189.cn/t/MÃ_CHIA_SẺ.");
+  if (host !== "cloud.189.cn" && host !== "h5.cloud.189.cn") {
+    throw new Error("Đây không phải domain chia sẻ Tianyi được hỗ trợ.");
   }
-  const match = url.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/);
+
+  // Tianyi có hai dạng link chia sẻ:
+  // 1) https://cloud.189.cn/t/CODE
+  // 2) https://h5.cloud.189.cn/share.html#/t/CODE
+  let match = url.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/);
+  if (!match && host === "h5.cloud.189.cn") {
+    match = url.hash.match(/^#\/t\/([A-Za-z0-9_-]+)\/?$/);
+  }
   if (!match) {
-    throw new Error("Không tìm thấy mã chia sẻ Tianyi. Chỉ hỗ trợ link chuẩn https://cloud.189.cn/t/MÃ_CHIA_SẺ.");
+    throw new Error("Không tìm thấy mã chia sẻ Tianyi. Dùng https://cloud.189.cn/t/MÃ_CHIA_SẺ hoặc https://h5.cloud.189.cn/share.html#/t/MÃ_CHIA_SẺ.");
   }
+
   return {
     shareCode: match[1],
     accessCode: url.searchParams.get("pwd") || url.searchParams.get("accessCode") || url.searchParams.get("passcode") || "",
