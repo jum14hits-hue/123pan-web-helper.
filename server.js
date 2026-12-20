@@ -275,47 +275,67 @@ async function requestTianyi(path, params, referer, options = {}) {
 }
 
 async function getTianyiShareInfo(link) {
-  // Endpoint V2 mới hơn; Tianyi có thể trả JSON hoặc XML tùy cụm máy chủ.
   const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
-  const shareParams = {
-    shareCode: link.shareCode,
-    accessCode: link.accessCode || ""
-  };
-  const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action", shareParams,
-    "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
-      method: "GET",
+  const referer = "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode);
+
+  // Tianyi's public-share V2 endpoint expects a form POST containing shareCode.
+  // Do not invent a client signature: the share web client uses Sign-Type: 1.
+  const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action",
+    { shareCode: link.shareCode }, referer, {
+      method: "POST",
+      form: true,
       accessCookie,
-      signed: true,
-      timestamp: Date.now().toString(),
-      appKey: "600100422",
-      keepEmptyParams: true,
       host: "https://cloud.189.cn"
     });
-  const info = findTianyiObject(raw, "shareId") ||
-    findTianyiObject(raw, "fileId") ||
-    raw;
-  const shareId = findTianyiValue(info, ["shareId", "shareID", "ShareId"]);
+
+  const info = raw && raw.data && typeof raw.data === "object" ? raw.data : raw;
+  let shareId = findTianyiValue(info, ["shareId", "shareID", "ShareId"]);
+
+  // Some shares only return shareId after access-code validation.
+  const needAccessCode = String(
+    info && (info.needAccessCode ?? info.need_access_code) ?? ""
+  ) === "1" || Boolean(info && info.needAccessCode === true);
+
   if (!shareId) {
-    const message = findTianyiValue(raw, ["res_message", "resMessage", "message", "msg"]);
-    throw new Error(message || "Tianyi không trả shareId. Link có thể cần mã truy cập hoặc không còn được chia sẻ công khai.");
+    if (needAccessCode && !link.accessCode) {
+      throw new Error("Link Tianyi này yêu cầu mã truy cập. Hãy nhập mã chia sẻ rồi thử lại.");
+    }
+    const checkUrl = new URL("https://cloud.189.cn/api/open/share/checkAccessCode.action");
+    checkUrl.searchParams.set("shareCode", link.shareCode);
+    checkUrl.searchParams.set("accessCode", link.accessCode || "");
+    const checked = await requestTianyi(checkUrl.pathname, Object.fromEntries(checkUrl.searchParams), referer, {
+      method: "GET",
+      accessCookie,
+      host: "https://cloud.189.cn"
+    });
+    shareId = findTianyiValue(checked, ["shareId", "shareID", "ShareId"]);
+    if (!shareId) {
+      throw new Error("Tianyi không trả shareId sau khi kiểm tra link/mã truy cập. Hãy kiểm tra link còn hiệu lực và mã truy cập.");
+    }
   }
-  // Root fileId phải lấy từ đúng object shareVO chứa shareId.
-  // Không dùng fallback "0": một ID giả có thể khiến API trả ShareNotFoundFlatDir.
-  const rootFileId = info.fileId ?? info.fileID ?? info.id ??
+
+  const rootFileId = info && (info.fileId ?? info.fileID ?? info.id) ??
     findTianyiValue(raw, ["fileId", "fileID", "rootFileId"]);
+  const isFolderValue = info && (info.isFolder ?? info.is_folder);
+  const isFolder = isFolderValue === false || String(isFolderValue).toLowerCase() === "false" || String(isFolderValue) === "0"
+    ? false : true;
   if (rootFileId === undefined || rootFileId === null || String(rootFileId).trim() === "") {
-    throw new Error("Tianyi đã trả shareId nhưng metadata không có root fileId; không thể liệt kê thư mục an toàn.");
+    if (isFolder) {
+      throw new Error("Tianyi trả shareId nhưng không có fileId gốc trong metadata; không thể liệt kê thư mục.");
+    }
   }
-  const shareMode = info.shareMode ?? info.share_mode ??
+
+  const shareMode = info && (info.shareMode ?? info.share_mode) ??
     findTianyiValue(raw, ["shareMode", "share_mode"]);
+
   return {
     shareId: String(shareId),
-    rootFileId: String(rootFileId),
-    // Tianyi listShareDir thường yêu cầu shareDirFileId trùng fileId của thư mục hiện tại.
-    shareDirFileId: String(rootFileId),
-    shareMode: shareMode !== undefined ? String(shareMode) : "1",
-    verifyCode: info.verifyCode ?? info.verify_code ??
+    rootFileId: rootFileId == null ? "" : String(rootFileId),
+    shareDirFileId: rootFileId == null ? "" : String(rootFileId),
+    shareMode: shareMode !== undefined && shareMode !== null && shareMode !== "" ? String(shareMode) : "1",
+    verifyCode: info && (info.verifyCode ?? info.verify_code) ??
       findTianyiValue(raw, ["verifyCode", "verify_code"]) ?? "",
+    isFolder,
     info
   };
 }
@@ -348,38 +368,48 @@ function normalizeTianyiList(raw) {
 
 async function listTianyiShare(link, parentFileId = null) {
   const share = await getTianyiShareInfo(link);
+  if (!share.isFolder) {
+    throw new Error("Link Tianyi trỏ tới một tệp đơn, không phải thư mục. Cần dùng metadata của tệp để xin URL tải.");
+  }
   const isRoot = parentFileId === null || parentFileId === undefined || parentFileId === "";
   const parent = String(isRoot ? share.rootFileId : parentFileId);
-  // API chia sẻ Tianyi dùng cùng ID thư mục cho cả hai tham số.
-  const shareDirParent = parent;
+  if (!parent) throw new Error("Thiếu fileId thư mục Tianyi.");
   const output = [];
-  for (let pageNum = 1; pageNum <= 100; pageNum++) {
+  for (let pageNum = 1; pageNum <= 500; pageNum++) {
     const params = {
       pageNum,
-      pageSize: 60,
+      pageSize: 100,
       fileId: parent,
-      shareDirFileId: shareDirParent,
-      isFolder: true,
+      shareDirFileId: parent,
+      isFolder: "true",
       shareId: share.shareId,
-      shareMode: share.shareMode,
+      shareMode: share.shareMode || "1",
       iconOption: 5,
       orderBy: "lastOpTime",
-      descending: true,
-      accessCode: link.accessCode || undefined,
-      verifyCode: share.verifyCode || undefined
+      descending: "true",
+      accessCode: link.accessCode || ""
     };
     const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
-    const raw = await requestTianyi("/api/open/share/listShareDir.action", params,
-      "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), { accessCookie });
+    let raw;
+    try {
+      raw = await requestTianyi("/api/open/share/listShareDir.action", params,
+        "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
+          accessCookie,
+          host: "https://cloud.189.cn"
+        });
+    } catch (error) {
+      const diagnostic = " [Tianyi params: fileId=" + parent +
+        ", shareDirFileId=" + parent +
+        ", shareMode=" + share.shareMode +
+        ", accessCodeProvided=" + Boolean(link.accessCode) + "]";
+      throw new Error(error.message + diagnostic);
+    }
     const normalized = normalizeTianyiList(raw);
     output.push(...normalized);
     const pageRoot = findTianyiObject(raw, "folderList") ||
       findTianyiObject(raw, "fileList") || raw;
-    const count = Number(pageRoot && (pageRoot.count ?? pageRoot.fileListSize) || 0);
-    if (normalized.length < 60 || (count && output.length >= count)) break;
-  }
-  if (!output.length && !link.accessCode) {
-    throw new Error("Tianyi không trả danh sách. Nếu link có mã truy cập, hãy thêm ?pwd=MÃ vào cuối link chia sẻ.");
+    const count = Number(pageRoot && (pageRoot.count ?? pageRoot.fileListSize ?? pageRoot.total) || 0);
+    if (normalized.length < 100 || (count && output.length >= count)) break;
   }
   return output;
 }
