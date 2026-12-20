@@ -236,7 +236,15 @@ async function requestTianyi(path, params, referer, options = {}) {
       : "định dạng không nhận diện";
     throw new Error("Tianyi trả " + kind + " thay vì JSON/XML (HTTP " + response.status + ", Content-Type: " + (contentType || "không có") + "). Phản hồi: " + (sample || "(rỗng)"));
   }
-  if (!response.ok) throw new Error("Tianyi Cloud trả HTTP " + response.status + ".");
+  if (!response.ok) {
+    const sample = raw.replace(/\\s+/g, " ").trim().slice(0, 500);
+    throw new Error(
+      "Tianyi Cloud HTTP " + response.status +
+      " tại " + method + " " + path +
+      " (Content-Type: " + (contentType || "không có") + "). Phản hồi gốc: " +
+      (sample || "(rỗng)")
+    );
+  }
   const codeValue = findTianyiValue(data, ["res_code", "resCode", "code"]);
   const code = codeValue === undefined ? 0 : Number(codeValue);
   if (Number.isFinite(code) && code !== 0) {
