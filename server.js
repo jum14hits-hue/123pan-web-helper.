@@ -259,11 +259,14 @@ async function requestTianyi(path, params, referer, options = {}) {
 
 async function getTianyiShareInfo(link) {
   // Endpoint V2 mới hơn; Tianyi có thể trả JSON hoặc XML tùy cụm máy chủ.
+  const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
   const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action", {
-    shareCode: link.shareCode
+    shareCode: link.shareCode,
+    accessCode: link.accessCode || undefined
   }, "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
     method: "POST",
-    form: true
+    form: true,
+    accessCookie
   });
   const info = findTianyiObject(raw, "shareId") ||
     findTianyiObject(raw, "fileId") ||
