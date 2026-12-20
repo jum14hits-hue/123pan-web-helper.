@@ -292,9 +292,7 @@ async function getTianyiShareInfo(link) {
   let shareId = findTianyiValue(info, ["shareId", "shareID", "ShareId"]);
 
   // Some shares only return shareId after access-code validation.
-  const needAccessCode = String(
-    info && (info.needAccessCode ?? info.need_access_code) ?? ""
-  ) === "1" || Boolean(info && info.needAccessCode === true);
+  const needAccessCode = String((info && (info.needAccessCode ?? info.need_access_code)) ?? "") === "1" || Boolean(info && info.needAccessCode === true);
 
   if (!shareId) {
     if (needAccessCode && !link.accessCode) {
@@ -314,7 +312,7 @@ async function getTianyiShareInfo(link) {
     }
   }
 
-  const rootFileId = info && (info.fileId ?? info.fileID ?? info.id) ??
+  const rootFileId = (info && (info.fileId ?? info.fileID ?? info.id)) ??
     findTianyiValue(raw, ["fileId", "fileID", "rootFileId"]);
   const isFolderValue = info && (info.isFolder ?? info.is_folder);
   const isFolder = isFolderValue === false || String(isFolderValue).toLowerCase() === "false" || String(isFolderValue) === "0"
@@ -325,7 +323,7 @@ async function getTianyiShareInfo(link) {
     }
   }
 
-  const shareMode = info && (info.shareMode ?? info.share_mode) ??
+  const shareMode = (info && (info.shareMode ?? info.share_mode)) ??
     findTianyiValue(raw, ["shareMode", "share_mode"]);
 
   return {
@@ -333,7 +331,7 @@ async function getTianyiShareInfo(link) {
     rootFileId: rootFileId == null ? "" : String(rootFileId),
     shareDirFileId: rootFileId == null ? "" : String(rootFileId),
     shareMode: shareMode !== undefined && shareMode !== null && shareMode !== "" ? String(shareMode) : "1",
-    verifyCode: info && (info.verifyCode ?? info.verify_code) ??
+    verifyCode: (info && (info.verifyCode ?? info.verify_code)) ??
       findTianyiValue(raw, ["verifyCode", "verify_code"]) ?? "",
     isFolder,
     info
