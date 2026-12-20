@@ -266,7 +266,8 @@ async function getTianyiShareInfo(link) {
   }, "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
     method: "POST",
     form: true,
-    accessCookie
+    accessCookie,
+    host: "https://api.cloud.189.cn"
   });
   const info = findTianyiObject(raw, "shareId") ||
     findTianyiObject(raw, "fileId") ||
@@ -284,7 +285,7 @@ async function getTianyiShareInfo(link) {
     shareId: String(shareId),
     rootFileId: rootFileId !== undefined ? String(rootFileId) : "0",
     shareDirFileId: shareDirFileId !== undefined ? String(shareDirFileId) : (rootFileId !== undefined ? String(rootFileId) : "0"),
-    shareMode: shareMode !== undefined ? String(shareMode) : "0",
+    shareMode: shareMode !== undefined ? String(shareMode) : "1",
     verifyCode: findTianyiValue(raw, ["verifyCode", "verify_code"]) || "",
     info
   };
