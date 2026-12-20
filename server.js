@@ -299,16 +299,23 @@ async function getTianyiShareInfo(link) {
     const message = findTianyiValue(raw, ["res_message", "resMessage", "message", "msg"]);
     throw new Error(message || "Tianyi không trả shareId. Link có thể cần mã truy cập hoặc không còn được chia sẻ công khai.");
   }
-  // Các trường này có thể nằm ở các nhánh khác nhau của shareVO; tìm trên toàn bộ payload.
-  const rootFileId = findTianyiValue(raw, ["fileId", "fileID", "rootFileId"]);
-  const shareDirFileId = findTianyiValue(raw, ["shareDirFileId", "share_dir_file_id"]);
-  const shareMode = findTianyiValue(raw, ["shareMode", "share_mode"]);
+  // Root fileId phải lấy từ đúng object shareVO chứa shareId.
+  // Không dùng fallback "0": một ID giả có thể khiến API trả ShareNotFoundFlatDir.
+  const rootFileId = info.fileId ?? info.fileID ?? info.id ??
+    findTianyiValue(raw, ["fileId", "fileID", "rootFileId"]);
+  if (rootFileId === undefined || rootFileId === null || String(rootFileId).trim() === "") {
+    throw new Error("Tianyi đã trả shareId nhưng metadata không có root fileId; không thể liệt kê thư mục an toàn.");
+  }
+  const shareMode = info.shareMode ?? info.share_mode ??
+    findTianyiValue(raw, ["shareMode", "share_mode"]);
   return {
     shareId: String(shareId),
-    rootFileId: rootFileId !== undefined ? String(rootFileId) : "0",
-    shareDirFileId: shareDirFileId !== undefined ? String(shareDirFileId) : (rootFileId !== undefined ? String(rootFileId) : "0"),
+    rootFileId: String(rootFileId),
+    // Tianyi listShareDir thường yêu cầu shareDirFileId trùng fileId của thư mục hiện tại.
+    shareDirFileId: String(rootFileId),
     shareMode: shareMode !== undefined ? String(shareMode) : "1",
-    verifyCode: findTianyiValue(raw, ["verifyCode", "verify_code"]) || "",
+    verifyCode: info.verifyCode ?? info.verify_code ??
+      findTianyiValue(raw, ["verifyCode", "verify_code"]) ?? "",
     info
   };
 }
@@ -343,7 +350,8 @@ async function listTianyiShare(link, parentFileId = null) {
   const share = await getTianyiShareInfo(link);
   const isRoot = parentFileId === null || parentFileId === undefined || parentFileId === "";
   const parent = String(isRoot ? share.rootFileId : parentFileId);
-  const shareDirParent = String(isRoot ? share.shareDirFileId : parentFileId);
+  // API chia sẻ Tianyi dùng cùng ID thư mục cho cả hai tham số.
+  const shareDirParent = parent;
   const output = [];
   for (let pageNum = 1; pageNum <= 100; pageNum++) {
     const params = {
