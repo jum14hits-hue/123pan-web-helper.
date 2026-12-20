@@ -1,5 +1,6 @@
 import express from "express";
 import archiver from "archiver";
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 const app = express();
@@ -183,6 +184,13 @@ function findTianyiObject(value, requiredKey, depth = 0) {
   return null;
 }
 
+function createTianyiSignature(params) {
+  const canonical = Object.keys(params).sort()
+    .map(key => key + "=" + String(params[key] ?? ""))
+    .join("&");
+  return createHash("md5").update(canonical, "utf8").digest("hex");
+}
+
 async function requestTianyi(path, params, referer, options = {}) {
   const endpoint = new URL((options.host || "https://cloud.189.cn") + path);
   const method = options.method || "GET";
@@ -192,6 +200,15 @@ async function requestTianyi(path, params, referer, options = {}) {
     "Referer": referer || "https://cloud.189.cn/",
     "Origin": "https://cloud.189.cn",
     "Sign-Type": "1",
+    ...(options.signed ? {
+      "Signature": createTianyiSignature({
+        ...(params || {}),
+        Timestamp: options.timestamp,
+        AppKey: options.appKey
+      }),
+      "Timestamp": options.timestamp,
+      "AppKey": options.appKey
+    } : {}),
     ...(options.form ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {}),
     ...(options.accessCookie ? { "Cookie": options.accessCookie } : {})
   };
@@ -260,15 +277,19 @@ async function requestTianyi(path, params, referer, options = {}) {
 async function getTianyiShareInfo(link) {
   // Endpoint V2 mới hơn; Tianyi có thể trả JSON hoặc XML tùy cụm máy chủ.
   const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
-  const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action", {
+  const shareParams = {
     shareCode: link.shareCode,
-    accessCode: link.accessCode || undefined
-  }, "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
-    method: "POST",
-    form: true,
-    accessCookie,
-    host: "https://api.cloud.189.cn"
-  });
+    accessCode: link.accessCode || ""
+  };
+  const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action", shareParams,
+    "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
+      method: "GET",
+      accessCookie,
+      signed: true,
+      timestamp: Date.now().toString(),
+      appKey: "600100422",
+      host: "https://cloud.189.cn"
+    });
   const info = findTianyiObject(raw, "shareId") ||
     findTianyiObject(raw, "fileId") ||
     raw;
