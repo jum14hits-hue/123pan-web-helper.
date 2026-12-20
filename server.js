@@ -184,7 +184,7 @@ function findTianyiObject(value, requiredKey, depth = 0) {
 }
 
 async function requestTianyi(path, params, referer, options = {}) {
-  const endpoint = new URL("https://cloud.189.cn" + path);
+  const endpoint = new URL((options.host || "https://cloud.189.cn") + path);
   const method = options.method || "GET";
   const headers = {
     ...BASE_HEADERS,
@@ -192,7 +192,8 @@ async function requestTianyi(path, params, referer, options = {}) {
     "Referer": referer || "https://cloud.189.cn/",
     "Origin": "https://cloud.189.cn",
     "Sign-Type": "1",
-    ...(options.form ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {})
+    ...(options.form ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {}),
+    ...(options.accessCookie ? { "Cookie": options.accessCookie } : {})
   };
   let body;
   if (method === "GET") {
@@ -272,13 +273,16 @@ async function getTianyiShareInfo(link) {
     const message = findTianyiValue(raw, ["res_message", "resMessage", "message", "msg"]);
     throw new Error(message || "Tianyi không trả shareId. Link có thể cần mã truy cập hoặc không còn được chia sẻ công khai.");
   }
-  const rootFileId = findTianyiValue(info, ["fileId", "fileID", "rootFileId"]);
-  const shareMode = findTianyiValue(info, ["shareMode", "share_mode"]);
+  // Các trường này có thể nằm ở các nhánh khác nhau của shareVO; tìm trên toàn bộ payload.
+  const rootFileId = findTianyiValue(raw, ["fileId", "fileID", "rootFileId"]);
+  const shareDirFileId = findTianyiValue(raw, ["shareDirFileId", "share_dir_file_id"]);
+  const shareMode = findTianyiValue(raw, ["shareMode", "share_mode"]);
   return {
     shareId: String(shareId),
     rootFileId: rootFileId !== undefined ? String(rootFileId) : "0",
-    shareMode: shareMode !== undefined ? String(shareMode) : "1",
-    verifyCode: findTianyiValue(info, ["verifyCode", "verify_code"]) || "",
+    shareDirFileId: shareDirFileId !== undefined ? String(shareDirFileId) : (rootFileId !== undefined ? String(rootFileId) : "0"),
+    shareMode: shareMode !== undefined ? String(shareMode) : "0",
+    verifyCode: findTianyiValue(raw, ["verifyCode", "verify_code"]) || "",
     info
   };
 }
@@ -309,16 +313,18 @@ function normalizeTianyiList(raw) {
   ];
 }
 
-async function listTianyiShare(link, parentFileId = "0") {
+async function listTianyiShare(link, parentFileId = null) {
   const share = await getTianyiShareInfo(link);
-  const parent = String(parentFileId || share.rootFileId || "0");
+  const isRoot = parentFileId === null || parentFileId === undefined || parentFileId === "";
+  const parent = String(isRoot ? share.rootFileId : parentFileId);
+  const shareDirParent = String(isRoot ? share.shareDirFileId : parentFileId);
   const output = [];
   for (let pageNum = 1; pageNum <= 100; pageNum++) {
     const params = {
       pageNum,
       pageSize: 60,
       fileId: parent,
-      shareDirFileId: parent,
+      shareDirFileId: shareDirParent,
       isFolder: true,
       shareId: share.shareId,
       shareMode: share.shareMode,
@@ -328,8 +334,9 @@ async function listTianyiShare(link, parentFileId = "0") {
       accessCode: link.accessCode || undefined,
       verifyCode: share.verifyCode || undefined
     };
+    const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
     const raw = await requestTianyi("/api/open/share/listShareDir.action", params,
-      "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode));
+      "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), { accessCookie });
     const normalized = normalizeTianyiList(raw);
     output.push(...normalized);
     const pageRoot = findTianyiObject(raw, "folderList") ||
@@ -343,12 +350,12 @@ async function listTianyiShare(link, parentFileId = "0") {
   return output;
 }
 
-async function collectTianyiFiles(link, parentFileId = "0", prefix = "", depth = 0, state = { files: [], folders: [], visited: new Set() }) {
+async function collectTianyiFiles(link, parentFileId = null, prefix = "", depth = 0, state = { files: [], folders: [], visited: new Set() }) {
   if (depth > 20) throw new Error("Thư mục Tianyi lồng quá sâu; đã dừng để tránh vòng lặp.");
-  const key = String(parentFileId);
+  const key = parentFileId === null || parentFileId === undefined ? "ROOT" : String(parentFileId);
   if (state.visited.has(key)) return state;
   state.visited.add(key);
-  const items = await listTianyiShare(link, key);
+  const items = await listTianyiShare(link, parentFileId);
   for (const item of items) {
     if (!item.fileId) continue;
     const name = safeArchiveName(item.name);
@@ -364,9 +371,19 @@ async function collectTianyiFiles(link, parentFileId = "0", prefix = "", depth =
   return state;
 }
 
-function getTianyiDownloadUrl(file) {
-  const raw = String(file && file.downloadUrl || "").trim();
-  if (!raw) throw new Error("Tianyi đã trả thông tin tệp nhưng không cấp URL tải công khai. Link này có thể yêu cầu đăng nhập hoặc API chia sẻ không cho tải trực tiếp.");
+async function getTianyiDownloadUrl(link, file) {
+  let raw = String(file && file.downloadUrl || file && file.fileDownloadUrl || "").trim();
+  if (!raw && file && file.fileId) {
+    const share = await getTianyiShareInfo(link);
+    const accessCookie = link.accessCode ? "share_" + link.shareCode + "=" + link.accessCode : "";
+    const payload = await requestTianyi("/api/open/file/getFileDownloadUrl.action", {
+      fileId: String(file.fileId), dt: 1, shareId: share.shareId,
+      accessCode: link.accessCode || undefined,
+      verifyCode: share.verifyCode || undefined
+    }, "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), { accessCookie });
+    raw = String(findTianyiValue(payload, ["fileDownloadUrl", "downloadUrl", "DownloadUrl", "downloadURL"]) || "").trim();
+  }
+  if (!raw) throw new Error("Tianyi không cấp URL tải cho tệp này. Có thể link không cho tải trực tiếp hoặc API yêu cầu quyền truy cập bổ sung.");
   let url;
   try { url = new URL(raw.startsWith("//") ? "https:" + raw : raw); }
   catch { throw new Error("Tianyi trả URL tải không hợp lệ."); }
@@ -737,7 +754,7 @@ app.post("/api/list", async (req, res) => {
   try {
     const url = parseUrl(req.body && req.body.url);
     const provider = detectProvider(url);
-    const parentFileId = String(req.body && req.body.parentFileId || "0");
+    const parentFileId = req.body && req.body.parentFileId != null && req.body.parentFileId !== "" ? String(req.body.parentFileId) : null;
     let files;
     if (provider.id === "123pan") {
       const link = parse123Pan(url);
@@ -762,7 +779,8 @@ app.post("/api/download", async (req, res) => {
     const provider = detectProvider(url);
     const file = req.body && req.body.file || {};
     if (provider.id === "tianyi") {
-      const downloadUrl = getTianyiDownloadUrl(file);
+      const link = parseTianyiShare(url);
+      const downloadUrl = await getTianyiDownloadUrl(link, file);
       return res.json({ success: true, provider: "Tianyi Cloud", downloadUrl });
     }
     if (provider.id !== "123pan") {
@@ -786,8 +804,9 @@ app.post("/api/archive", async (req, res) => {
     if (!["123pan", "tianyi"].includes(provider.id)) return jsonError(res, 400, "Tạo ZIP hiện hỗ trợ link chia sẻ 123Pan và Tianyi.");
     const isTianyi = provider.id === "tianyi";
     const link = isTianyi ? parseTianyiShare(url) : parse123Pan(url);
-    const parentFileId = String(req.body && req.body.parentFileId || "0");
-    if (!parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "Mã thư mục không hợp lệ.");
+    const parentRaw = req.body && req.body.parentFileId;
+    const parentFileId = parentRaw == null || parentRaw === "" ? null : String(parentRaw);
+    if (parentFileId !== null && !parentFileId.split("").every(ch => ch >= "0" && ch <= "9")) return jsonError(res, 400, "Mã thư mục không hợp lệ.");
 
     const collected = isTianyi
       ? await collectTianyiFiles(link, parentFileId)
@@ -823,7 +842,7 @@ app.post("/api/archive", async (req, res) => {
     const prepared = [];
     for (const entry of collected.files) {
       const downloadUrl = isTianyi
-        ? getTianyiDownloadUrl(entry.file)
+        ? await getTianyiDownloadUrl(link, entry.file)
         : await get123PanDownloadUrl(link, entry.file);
       prepared.push({ ...entry, downloadUrl });
     }
