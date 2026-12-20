@@ -116,71 +116,185 @@ function parseTianyiShare(url) {
   };
 }
 
-async function requestTianyi(path, params, referer) {
-  const endpoint = new URL("https://cloud.189.cn" + path);
-  for (const [key, value] of Object.entries(params || {})) {
-    if (value !== undefined && value !== null && value !== "") endpoint.searchParams.set(key, String(value));
+function decodeTianyiXmlText(value) {
+  return String(value || "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&").trim();
+}
+
+function parseTianyiXml(xml) {
+  const root = {};
+  const stack = [{ name: "", value: root, text: "" }];
+  const tokens = String(xml || "").match(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![^>]*>|<[^>]+>|[^<]+/g) || [];
+  const add = (target, key, value) => {
+    if (Object.prototype.hasOwnProperty.call(target, key)) {
+      if (!Array.isArray(target[key])) target[key] = [target[key]];
+      target[key].push(value);
+    } else target[key] = value;
+  };
+  for (const token of tokens) {
+    if (token.startsWith("<!--") || token.startsWith("<?") || token.startsWith("<!")) {
+      if (token.startsWith("<![CDATA[")) stack[stack.length - 1].text += token.slice(9, -3);
+      continue;
+    }
+    if (token.startsWith("</")) {
+      if (stack.length <= 1) continue;
+      const frame = stack.pop();
+      const value = Object.keys(frame.value).length ? frame.value : decodeTianyiXmlText(frame.text);
+      add(stack[stack.length - 1].value, frame.name, value);
+    } else if (token.startsWith("<")) {
+      const match = token.match(/^<\s*([A-Za-z_][\w:.-]*)/);
+      if (!match) continue;
+      const name = match[1].split(":").pop();
+      if (/\/\s*>$/.test(token)) add(stack[stack.length - 1].value, name, "");
+      else stack.push({ name, value: {}, text: "" });
+    } else {
+      stack[stack.length - 1].text += token;
+    }
   }
+  while (stack.length > 1) {
+    const frame = stack.pop();
+    add(stack[stack.length - 1].value, frame.name,
+      Object.keys(frame.value).length ? frame.value : decodeTianyiXmlText(frame.text));
+  }
+  return root;
+}
+
+function findTianyiValue(value, names, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 8) return undefined;
+  for (const name of names) {
+    if (Object.prototype.hasOwnProperty.call(value, name) && value[name] !== "" && value[name] != null) return value[name];
+  }
+  for (const child of Object.values(value)) {
+    const found = findTianyiValue(child, names, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function findTianyiObject(value, requiredKey, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 8) return null;
+  if (Object.prototype.hasOwnProperty.call(value, requiredKey)) return value;
+  for (const child of Object.values(value)) {
+    const found = findTianyiObject(child, requiredKey, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function requestTianyi(path, params, referer, options = {}) {
+  const endpoint = new URL("https://cloud.189.cn" + path);
+  const method = options.method || "GET";
+  const headers = {
+    ...BASE_HEADERS,
+    "Accept": "application/json, text/plain, */*",
+    "Referer": referer || "https://cloud.189.cn/",
+    "Origin": "https://cloud.189.cn",
+    "Sign-Type": "1",
+    ...(options.form ? { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } : {})
+  };
+  let body;
+  if (method === "GET") {
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== undefined && value !== null && value !== "") endpoint.searchParams.set(key, String(value));
+    }
+  } else if (options.form) {
+    body = new URLSearchParams();
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== undefined && value !== null && value !== "") body.set(key, String(value));
+    }
+    body = body.toString();
+  } else if (params && Object.keys(params).length) {
+    body = JSON.stringify(params);
+    headers["Content-Type"] = "application/json;charset=UTF-8";
+  }
+
   let response;
   try {
     response = await fetch(endpoint, {
-      headers: { ...BASE_HEADERS, "Referer": referer || "https://cloud.189.cn/" },
-      signal: AbortSignal.timeout(20000),
+      method, headers, body,
+      signal: AbortSignal.timeout(25000),
       redirect: "follow"
     });
   } catch (error) {
     const info = networkInfo(error);
     throw new Error("Không kết nối được Tianyi Cloud: " + info.code + " — " + info.message);
   }
+
   const raw = await response.text();
+  const contentType = response.headers.get("content-type") || "";
   let data;
-  try { data = JSON.parse(raw.replace(/^\uFEFF/, "")); }
-  catch { throw new Error("Tianyi Cloud trả dữ liệu không phải JSON (HTTP " + response.status + "). Link có thể hết hạn hoặc API đã thay đổi."); }
+  try {
+    const trimmed = raw.replace(/^\uFEFF/, "").trim();
+    if (trimmed.startsWith("<")) data = parseTianyiXml(trimmed);
+    else data = JSON.parse(trimmed);
+  } catch {
+    const sample = raw.replace(/\s+/g, " ").trim().slice(0, 180);
+    const kind = /html/i.test(contentType) || /<!doctype html|<html/i.test(raw)
+      ? "trang HTML (có thể là trang xác thực hoặc chống truy cập tự động)"
+      : "định dạng không nhận diện";
+    throw new Error("Tianyi trả " + kind + " thay vì JSON/XML (HTTP " + response.status + ", Content-Type: " + (contentType || "không có") + "). Phản hồi: " + (sample || "(rỗng)"));
+  }
   if (!response.ok) throw new Error("Tianyi Cloud trả HTTP " + response.status + ".");
-  const code = Number(data && (data.res_code ?? data.resCode ?? data.code));
+  const codeValue = findTianyiValue(data, ["res_code", "resCode", "code"]);
+  const code = codeValue === undefined ? 0 : Number(codeValue);
   if (Number.isFinite(code) && code !== 0) {
-    const message = data.res_message || data.resMessage || data.message || data.msg || "Yêu cầu bị từ chối.";
-    const error = new Error("Tianyi Cloud (" + code + "): " + message);
-    error.providerCode = code;
+    const message = findTianyiValue(data, ["res_message", "resMessage", "message", "msg"]) || "Yêu cầu bị từ chối.";
+    const error = new Error("Tianyi Cloud (" + codeValue + "): " + message);
+    error.providerCode = codeValue;
     throw error;
   }
   return data;
 }
 
 async function getTianyiShareInfo(link) {
-  const raw = await requestTianyi("/api/open/share/getShareInfoByCode.action", {
-    shareCode: link.shareCode,
-    noCache: Date.now()
-  }, link.referer);
-  const info = raw && (raw.data || raw);
-  if (!info || !info.shareId) {
-    const message = raw && (raw.res_message || raw.message || raw.msg);
-    throw new Error(message || "Tianyi không trả mã shareId. Kiểm tra link chia sẻ và mã truy cập.");
+  // Endpoint V2 mới hơn; Tianyi có thể trả JSON hoặc XML tùy cụm máy chủ.
+  const raw = await requestTianyi("/api/open/share/getShareInfoByCodeV2.action", {
+    shareCode: link.shareCode
+  }, "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode), {
+    method: "POST",
+    form: true
+  });
+  const info = findTianyiObject(raw, "shareId") ||
+    findTianyiObject(raw, "fileId") ||
+    raw;
+  const shareId = findTianyiValue(info, ["shareId", "shareID", "ShareId"]);
+  if (!shareId) {
+    const message = findTianyiValue(raw, ["res_message", "resMessage", "message", "msg"]);
+    throw new Error(message || "Tianyi không trả shareId. Link có thể cần mã truy cập hoặc không còn được chia sẻ công khai.");
   }
+  const rootFileId = findTianyiValue(info, ["fileId", "fileID", "rootFileId"]);
+  const shareMode = findTianyiValue(info, ["shareMode", "share_mode"]);
   return {
-    shareId: String(info.shareId),
-    rootFileId: info.fileId !== undefined ? String(info.fileId) : "0",
-    verifyCode: info.verifyCode || "",
+    shareId: String(shareId),
+    rootFileId: rootFileId !== undefined ? String(rootFileId) : "0",
+    shareMode: shareMode !== undefined ? String(shareMode) : "1",
+    verifyCode: findTianyiValue(info, ["verifyCode", "verify_code"]) || "",
     info
   };
 }
 
 function normalizeTianyiList(raw) {
-  const root = raw && (raw.fileListAO || raw.data && raw.data.fileListAO || raw.data || raw);
-  const folders = Array.isArray(root && root.folderList) ? root.folderList : [];
-  const files = Array.isArray(root && root.fileList) ? root.fileList : [];
+  const root = findTianyiObject(raw, "folderList") ||
+    findTianyiObject(raw, "fileList") ||
+    raw;
+  const foldersValue = root && root.folderList;
+  const filesValue = root && root.fileList;
+  const folders = Array.isArray(foldersValue) ? foldersValue : foldersValue ? [foldersValue] : [];
+  const files = Array.isArray(filesValue) ? filesValue : filesValue ? [filesValue] : [];
   return [
     ...folders.map(item => ({
       name: item.name || item.fileName || "Thư mục",
       size: 0,
-      fileId: item.id ?? item.fileId ?? null,
+      fileId: item.id ?? item.fileId ?? item.fileID ?? null,
       type: 1,
       downloadUrl: ""
     })),
     ...files.map(item => ({
       name: item.name || item.fileName || "Tệp không tên",
       size: Number(item.size ?? item.fileSize ?? 0),
-      fileId: item.id ?? item.fileId ?? null,
+      fileId: item.id ?? item.fileId ?? item.fileID ?? null,
       type: 0,
       downloadUrl: item.downloadUrl || item.fileDownloadUrl || ""
     }))
@@ -189,23 +303,29 @@ function normalizeTianyiList(raw) {
 
 async function listTianyiShare(link, parentFileId = "0") {
   const share = await getTianyiShareInfo(link);
-  const parent = String(parentFileId || "0");
+  const parent = String(parentFileId || share.rootFileId || "0");
   const output = [];
   for (let pageNum = 1; pageNum <= 100; pageNum++) {
     const params = {
-      shareId: share.shareId,
-      accessCode: link.accessCode,
-      verifyCode: share.verifyCode,
-      orderBy: "1",
-      order: "ASC",
       pageNum,
-      pageSize: 60
+      pageSize: 60,
+      fileId: parent,
+      shareDirFileId: parent,
+      isFolder: true,
+      shareId: share.shareId,
+      shareMode: share.shareMode,
+      iconOption: 5,
+      orderBy: "lastOpTime",
+      descending: true,
+      accessCode: link.accessCode || undefined,
+      verifyCode: share.verifyCode || undefined
     };
-    if (parent !== "0" && parent !== share.rootFileId) params.fileId = parent;
-    const raw = await requestTianyi("/api/open/share/listShareDir.action", params, link.referer);
+    const raw = await requestTianyi("/api/open/share/listShareDir.action", params,
+      "https://cloud.189.cn/web/share?code=" + encodeURIComponent(link.shareCode));
     const normalized = normalizeTianyiList(raw);
     output.push(...normalized);
-    const pageRoot = raw && (raw.fileListAO || raw.data && raw.data.fileListAO || raw.data || raw);
+    const pageRoot = findTianyiObject(raw, "folderList") ||
+      findTianyiObject(raw, "fileList") || raw;
     const count = Number(pageRoot && (pageRoot.count ?? pageRoot.fileListSize) || 0);
     if (normalized.length < 60 || (count && output.length >= count)) break;
   }
