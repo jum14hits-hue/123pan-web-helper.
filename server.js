@@ -215,7 +215,7 @@ async function requestTianyi(path, params, referer, options = {}) {
   let body;
   if (method === "GET") {
     for (const [key, value] of Object.entries(params || {})) {
-      if (value !== undefined && value !== null && value !== "") endpoint.searchParams.set(key, String(value));
+      if (value !== undefined && value !== null && (value !== "" || options.keepEmptyParams)) endpoint.searchParams.set(key, String(value));
     }
   } else if (options.form) {
     body = new URLSearchParams();
@@ -288,6 +288,7 @@ async function getTianyiShareInfo(link) {
       signed: true,
       timestamp: Date.now().toString(),
       appKey: "600100422",
+      keepEmptyParams: true,
       host: "https://cloud.189.cn"
     });
   const info = findTianyiObject(raw, "shareId") ||
